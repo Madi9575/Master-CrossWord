@@ -1,6 +1,6 @@
 import React from 'react';
-import { CalendarDays, Compass, User } from 'lucide-react';
 import { playTap } from '../utils/sound';
+import { CalendarTabGameIcon, PlayTabGameIcon, UserGameIcon } from './GameIcons';
 
 export type MainTab = 'home' | 'daily' | 'profile';
 
@@ -10,23 +10,26 @@ interface TabBarProps {
 }
 
 export const TabBar: React.FC<TabBarProps> = ({ activeTab, onSelectTab }) => {
-  const items: { id: MainTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-    { id: 'home', label: 'Jouer', icon: Compass },
-    { id: 'daily', label: 'Quotidien', icon: CalendarDays },
-    { id: 'profile', label: 'Profil', icon: User },
+  const items: {
+    id: MainTab;
+    label: string;
+    renderIcon: (active: boolean) => React.ReactNode;
+  }[] = [
+    { id: 'home', label: 'Jouer', renderIcon: (a) => <PlayTabGameIcon className="w-7 h-7" active={a} /> },
+    { id: 'daily', label: 'Quotidien', renderIcon: (a) => <CalendarTabGameIcon className="w-7 h-7" active={a} /> },
+    { id: 'profile', label: 'Profil', renderIcon: (a) => <UserGameIcon className="w-7 h-7" active={a} /> },
   ];
 
   return (
     <nav
       style={{
-        backgroundColor: 'color-mix(in srgb, var(--lx-surface) 92%, transparent)',
-        borderTop: '1px solid var(--lx-border)',
+        backgroundColor: 'color-mix(in srgb, var(--lx-surface) 95%, transparent)',
+        borderTop: '2px solid var(--lx-border)',
       }}
       className="fixed bottom-0 inset-x-0 z-40 backdrop-blur-md pb-safe"
     >
-      <div className="w-full max-w-md mx-auto h-[56px] grid grid-cols-3">
+      <div className="w-full max-w-md mx-auto h-[62px] grid grid-cols-3">
         {items.map((item) => {
-          const Icon = item.icon;
           const active = activeTab === item.id;
           return (
             <button
@@ -37,10 +40,10 @@ export const TabBar: React.FC<TabBarProps> = ({ activeTab, onSelectTab }) => {
                 onSelectTab(item.id);
               }}
               style={{ color: active ? 'var(--lx-accent)' : 'var(--lx-text-muted)' }}
-              className="flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer"
+              className="flex flex-col items-center justify-center gap-0.5 transition-transform active:scale-95 cursor-pointer"
             >
-              <Icon className={`w-[21px] h-[21px] ${active ? 'stroke-[2.2]' : 'stroke-[1.7]'}`} />
-              <span className="text-[10.5px] font-semibold tracking-tight">{item.label}</span>
+              {item.renderIcon(active)}
+              <span className="text-[11.5px] font-extrabold tracking-tight">{item.label}</span>
             </button>
           );
         })}

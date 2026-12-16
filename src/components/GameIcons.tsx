@@ -32,7 +32,7 @@ export const CoinIcon: React.FC<IconProps> = ({ className = 'w-6 h-6' }) => (
   </svg>
 );
 
-/** Chunky 3D glossy golden star (filled or dim unlit) */
+/** Chunky 3D glossy golden star */
 export const StarGameIcon: React.FC<IconProps & { active?: boolean }> = ({
   className = 'w-6 h-6',
   active = true,
@@ -64,7 +64,7 @@ export const StarGameIcon: React.FC<IconProps & { active?: boolean }> = ({
   </svg>
 );
 
-/** Faceted 3D Emerald/Gold Rank Gem */
+/** Faceted 3D Rank Gem */
 export const GemRankIcon: React.FC<IconProps & { color?: string; dark?: string; light?: string }> = ({
   className = 'w-7 h-7',
   color = '#10B981',
@@ -82,7 +82,7 @@ export const GemRankIcon: React.FC<IconProps & { color?: string; dark?: string; 
   </svg>
 );
 
-/** Chunky 3D glossy golden swap/exchange double arrows */
+/** Chunky 3D glossy golden swap double arrows */
 export const SwapGameIcon: React.FC<IconProps> = ({ className = 'w-6 h-6' }) => (
   <svg viewBox="0 0 40 40" className={className} fill="none">
     <path
@@ -219,7 +219,7 @@ export const CloseGameIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) =>
   </svg>
 );
 
-/** Chunky 3D emerald directional arrow (left or right) */
+/** Chunky 3D emerald directional arrow */
 export const ArrowGameIcon: React.FC<IconProps & { dir: 'left' | 'right' }> = ({
   className = 'w-6 h-6',
   dir,
@@ -230,11 +230,7 @@ export const ArrowGameIcon: React.FC<IconProps & { dir: 'left' | 'right' }> = ({
     style={{ transform: dir === 'left' ? 'scaleX(-1)' : undefined }}
     fill="none"
   >
-    <path
-      d="M9 15H20V9.5L32.5 20L20 30.5V25H9V15Z"
-      transform="translate(0 1.8)"
-      fill="#14532D"
-    />
+    <path d="M9 15H20V9.5L32.5 20L20 30.5V25H9V15Z" transform="translate(0 1.8)" fill="#14532D" />
     <path
       d="M9 14H20V8.5L32.5 19L20 29.5V24H9V14Z"
       fill="url(#arrGrn)"
@@ -330,4 +326,275 @@ export const FlameGameIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) =>
       </linearGradient>
     </defs>
   </svg>
+);
+
+/** Sculpted 3D Crossed Swords (Duel IA) */
+export const SwordsGameIcon: React.FC<IconProps> = ({ className = 'w-7 h-7' }) => (
+  <svg viewBox="0 0 40 40" className={className} fill="none">
+    <path d="M9 9L28 28M31 9L12 28" stroke="#475569" strokeWidth="4.5" strokeLinecap="round" />
+    <path d="M9 9L26 26M31 9L14 26" stroke="#E2E8F0" strokeWidth="2.2" strokeLinecap="round" />
+    <path d="M23 29L30 22M17 29L10 22" stroke="#B45309" strokeWidth="3.5" strokeLinecap="round" />
+    <circle cx="31" cy="31" r="3" fill="#F59E0B" stroke="#78350F" strokeWidth="1.5" />
+    <circle cx="9" cy="31" r="3" fill="#F59E0B" stroke="#78350F" strokeWidth="1.5" />
+  </svg>
+);
+
+/** Sculpted 3D Player Shield/Avatar (Mode Solo & Profil Tab) */
+export const UserGameIcon: React.FC<IconProps & { active?: boolean }> = ({
+  className = 'w-7 h-7',
+  active = true,
+}) => (
+  <svg viewBox="0 0 40 40" className={className} fill="none">
+    <circle
+      cx="20"
+      cy="14"
+      r="7"
+      fill={active ? 'url(#usrGrn)' : '#CBD5E1'}
+      stroke={active ? '#14532D' : '#64748B'}
+      strokeWidth="1.8"
+    />
+    <path
+      d="M8.5 33C9.5 26 14 23 20 23C26 23 30.5 26 31.5 33H8.5Z"
+      fill={active ? 'url(#usrGrn)' : '#CBD5E1'}
+      stroke={active ? '#14532D' : '#64748B'}
+      strokeWidth="1.8"
+      strokeLinejoin="round"
+    />
+    <defs>
+      <linearGradient id="usrGrn" x1="10" y1="8" x2="30" y2="33" gradientUnits="userSpaceOnUse">
+        <stop stopColor="#6EE7B7" />
+        <stop offset="1" stopColor="#15803D" />
+      </linearGradient>
+    </defs>
+  </svg>
+);
+
+/** Sculpted 3D Royal Crown */
+export const CrownGameIcon: React.FC<IconProps> = ({ className = 'w-7 h-7' }) => (
+  <svg viewBox="0 0 40 40" className={className} fill="none">
+    <path
+      d="M6 28L9 13L16 19L20 9L24 19L31 13L34 28H6Z"
+      fill="url(#crnGold)"
+      stroke="#78350F"
+      strokeWidth="1.8"
+      strokeLinejoin="round"
+    />
+    <rect x="6" y="28" width="28" height="5" rx="2.5" fill="#D97706" stroke="#78350F" strokeWidth="1.6" />
+    <circle cx="20" cy="22" r="2.2" fill="#EF4444" />
+    <circle cx="13" cy="23.5" r="1.8" fill="#3B82F6" />
+    <circle cx="27" cy="23.5" r="1.8" fill="#3B82F6" />
+    <defs>
+      <linearGradient id="crnGold" x1="8" y1="10" x2="32" y2="30" gradientUnits="userSpaceOnUse">
+        <stop stopColor="#FEF08A" />
+        <stop offset="0.6" stopColor="#F59E0B" />
+        <stop offset="1" stopColor="#B45309" />
+      </linearGradient>
+    </defs>
+  </svg>
+);
+
+/** Sculpted 3D Sound Speaker */
+export const SoundGameIcon: React.FC<IconProps> = ({ className = 'w-7 h-7' }) => (
+  <svg viewBox="0 0 40 40" className={className} fill="none">
+    <path
+      d="M7 15.5H13.5L23 8.5V31.5L13.5 24.5H7C5.9 24.5 5 23.6 5 22.5V17.5C5 16.4 5.9 15.5 7 15.5Z"
+      fill="url(#sndBlue)"
+      stroke="#1E3A8A"
+      strokeWidth="1.8"
+      strokeLinejoin="round"
+    />
+    <path d="M27.5 15C29.5 17 29.5 23 27.5 25" stroke="#3B82F6" strokeWidth="2.8" strokeLinecap="round" />
+    <path d="M31.5 11.5C35 15.5 35 24.5 31.5 28.5" stroke="#60A5FA" strokeWidth="2.8" strokeLinecap="round" />
+    <defs>
+      <linearGradient id="sndBlue" x1="6" y1="9" x2="24" y2="31" gradientUnits="userSpaceOnUse">
+        <stop stopColor="#93C5FD" />
+        <stop offset="1" stopColor="#1D4ED8" />
+      </linearGradient>
+    </defs>
+  </svg>
+);
+
+/** Sculpted 3D Vibrate Phone */
+export const VibrateGameIcon: React.FC<IconProps> = ({ className = 'w-7 h-7' }) => (
+  <svg viewBox="0 0 40 40" className={className} fill="none">
+    <rect x="13" y="6" width="14" height="28" rx="4" fill="url(#vibPurp)" stroke="#4C1D95" strokeWidth="1.8" />
+    <rect x="16" y="10" width="8" height="17" rx="1.5" fill="#F5F3FF" />
+    <circle cx="20" cy="30.5" r="1.4" fill="#EDE9FE" />
+    <path d="M8.5 13L6.5 16.5L8.5 20L6.5 23.5L8.5 27" stroke="#8B5CF6" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M31.5 13L33.5 16.5L31.5 20L33.5 23.5L31.5 27" stroke="#8B5CF6" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+    <defs>
+      <linearGradient id="vibPurp" x1="13" y1="6" x2="27" y2="34" gradientUnits="userSpaceOnUse">
+        <stop stopColor="#C4B5FD" />
+        <stop offset="1" stopColor="#6D28D9" />
+      </linearGradient>
+    </defs>
+  </svg>
+);
+
+/** Sculpted 3D Book (Carnet de mots) */
+export const BookGameIcon: React.FC<IconProps> = ({ className = 'w-7 h-7' }) => (
+  <svg viewBox="0 0 40 40" className={className} fill="none">
+    <path d="M6 10C6 8.5 7.5 7.5 9.5 7.5H19V31.5H9.5C7.5 31.5 6 30.5 6 29V10Z" fill="url(#bkGrn)" stroke="#14532D" strokeWidth="1.8" />
+    <path d="M34 10C34 8.5 32.5 7.5 30.5 7.5H21V31.5H30.5C32.5 31.5 34 30.5 34 29V10Z" fill="url(#bkGrn)" stroke="#14532D" strokeWidth="1.8" />
+    <path d="M9 11H16.5V27.5H9V11Z" fill="#FFFBEB" />
+    <path d="M23.5 11H31V27.5H23.5V11Z" fill="#FFFBEB" />
+    <defs>
+      <linearGradient id="bkGrn" x1="6" y1="8" x2="34" y2="32" gradientUnits="userSpaceOnUse">
+        <stop stopColor="#6EE7B7" />
+        <stop offset="1" stopColor="#15803D" />
+      </linearGradient>
+    </defs>
+  </svg>
+);
+
+/** Sculpted 3D Ribbon Medal (Réussites) */
+export const MedalGameIcon: React.FC<IconProps> = ({ className = 'w-7 h-7' }) => (
+  <svg viewBox="0 0 40 40" className={className} fill="none">
+    <path d="M13 24L10 35L17 31.5L20 35V24" fill="#EF4444" stroke="#7F1D1D" strokeWidth="1.5" strokeLinejoin="round" />
+    <path d="M27 24L30 35L23 31.5L20 35V24" fill="#DC2626" stroke="#7F1D1D" strokeWidth="1.5" strokeLinejoin="round" />
+    <circle cx="20" cy="16" r="10.5" fill="url(#medGold)" stroke="#92400E" strokeWidth="1.8" />
+    <path d="M20 10.5L21.7 14L25.6 14.5L22.8 17.2L23.5 21L20 19.2L16.5 21L17.2 17.2L14.4 14.5L18.3 14L20 10.5Z" fill="#FFFBEB" />
+    <defs>
+      <linearGradient id="medGold" x1="10" y1="6" x2="30" y2="26" gradientUnits="userSpaceOnUse">
+        <stop stopColor="#FEF08A" />
+        <stop offset="1" stopColor="#D97706" />
+      </linearGradient>
+    </defs>
+  </svg>
+);
+
+/** Sculpted 3D Globe (Dictionnaires) */
+export const GlobeGameIcon: React.FC<IconProps> = ({ className = 'w-7 h-7' }) => (
+  <svg viewBox="0 0 40 40" className={className} fill="none">
+    <circle cx="20" cy="20" r="14" fill="url(#glbBlue)" stroke="#1E3A8A" strokeWidth="1.8" />
+    <ellipse cx="20" cy="20" rx="6.5" ry="14" stroke="#DBEAFE" strokeWidth="1.6" />
+    <path d="M6.5 20H33.5M8.5 13H31.5M8.5 27H31.5" stroke="#DBEAFE" strokeWidth="1.6" />
+    <ellipse cx="14.5" cy="11.5" rx="3.5" ry="1.8" transform="rotate(-28 14.5 11.5)" fill="#FFFFFF" opacity="0.6" />
+    <defs>
+      <linearGradient id="glbBlue" x1="8" y1="6" x2="32" y2="34" gradientUnits="userSpaceOnUse">
+        <stop stopColor="#60A5FA" />
+        <stop offset="1" stopColor="#1D4ED8" />
+      </linearGradient>
+    </defs>
+  </svg>
+);
+
+/** Sculpted 3D Help Question Badge */
+export const HelpGameIcon: React.FC<IconProps> = ({ className = 'w-7 h-7' }) => (
+  <svg viewBox="0 0 40 40" className={className} fill="none">
+    <circle cx="20" cy="20" r="14" fill="url(#hlpGrn)" stroke="#14532D" strokeWidth="1.8" />
+    <path d="M16 15.5C16 13 17.8 11.5 20.2 11.5C22.6 11.5 24.3 13 24.3 15.2C24.3 17.2 22.8 18.2 21.3 19.2C20.3 19.9 19.8 20.6 19.8 22" stroke="#FFFFFF" strokeWidth="3" strokeLinecap="round" />
+    <circle cx="19.8" cy="27" r="2" fill="#FFFFFF" />
+    <defs>
+      <linearGradient id="hlpGrn" x1="8" y1="6" x2="32" y2="34" gradientUnits="userSpaceOnUse">
+        <stop stopColor="#6EE7B7" />
+        <stop offset="1" stopColor="#15803D" />
+      </linearGradient>
+    </defs>
+  </svg>
+);
+
+/** Sculpted 3D Smartphone Install Icon */
+export const PhoneGameIcon: React.FC<IconProps> = ({ className = 'w-7 h-7' }) => (
+  <svg viewBox="0 0 40 40" className={className} fill="none">
+    <rect x="11" y="5" width="18" height="30" rx="4.5" fill="url(#phnSky)" stroke="#0369A1" strokeWidth="1.8" />
+    <rect x="14" y="9" width="12" height="19" rx="1.5" fill="#F0F9FF" />
+    <circle cx="20" cy="31.5" r="1.5" fill="#E0F2FE" />
+    <defs>
+      <linearGradient id="phnSky" x1="11" y1="5" x2="29" y2="35" gradientUnits="userSpaceOnUse">
+        <stop stopColor="#7DD3FC" />
+        <stop offset="1" stopColor="#0284C7" />
+      </linearGradient>
+    </defs>
+  </svg>
+);
+
+/** Sculpted 3D Play/Compass Tab Icon */
+export const PlayTabGameIcon: React.FC<IconProps & { active?: boolean }> = ({
+  className = 'w-7 h-7',
+  active = true,
+}) => (
+  <svg viewBox="0 0 40 40" className={className} fill="none">
+    <circle
+      cx="20"
+      cy="20"
+      r="14"
+      fill={active ? 'url(#tabGrn)' : '#CBD5E1'}
+      stroke={active ? '#14532D' : '#64748B'}
+      strokeWidth="1.8"
+    />
+    <path d="M16.5 13.5L27 20L16.5 26.5V13.5Z" fill="#FFFFFF" stroke="#FFFFFF" strokeWidth="1.5" strokeLinejoin="round" />
+    <defs>
+      <linearGradient id="tabGrn" x1="8" y1="6" x2="32" y2="34" gradientUnits="userSpaceOnUse">
+        <stop stopColor="#6EE7B7" />
+        <stop offset="1" stopColor="#15803D" />
+      </linearGradient>
+    </defs>
+  </svg>
+);
+
+/** Sculpted 3D Calendar Tab Icon */
+export const CalendarTabGameIcon: React.FC<IconProps & { active?: boolean }> = ({
+  className = 'w-7 h-7',
+  active = true,
+}) => (
+  <svg viewBox="0 0 40 40" className={className} fill="none">
+    <rect
+      x="6"
+      y="9"
+      width="28"
+      height="25"
+      rx="5"
+      fill="#FFFFFF"
+      stroke={active ? '#14532D' : '#64748B'}
+      strokeWidth="1.8"
+    />
+    <path
+      d="M6 14C6 11.2 8.2 9 11 9H29C31.8 9 34 11.2 34 14V16H6V14Z"
+      fill={active ? '#22C55E' : '#94A3B8'}
+      stroke={active ? '#14532D' : '#64748B'}
+      strokeWidth="1.8"
+    />
+    <path d="M13 6V11M27 6V11" stroke={active ? '#14532D' : '#64748B'} strokeWidth="2.8" strokeLinecap="round" />
+    <path
+      d="M20 19.5L21.6 22.8L25.2 23.3L22.6 25.8L23.2 29.3L20 27.6L16.8 29.3L17.4 25.8L14.8 23.3L18.4 22.8L20 19.5Z"
+      fill={active ? '#F59E0B' : '#94A3B8'}
+    />
+  </svg>
+);
+
+/** Sculpted 3D Glossy Game Toggle Switch (exact style of user's reference image!) */
+export const GameToggle3D: React.FC<{
+  checked: boolean;
+  onChange: () => void;
+  label: string;
+}> = ({ checked, onChange, label }) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={checked}
+    aria-label={label}
+    onClick={onChange}
+    className="relative w-[60px] h-[34px] rounded-full transition-colors duration-200 cursor-pointer shrink-0 p-[3px]"
+    style={{
+      background: 'linear-gradient(180deg, #1E293B 0%, #334155 100%)',
+      border: '2px solid #94A3B8',
+      boxShadow: 'inset 0 3px 5px rgba(0,0,0,0.45), 0 2px 0 rgba(0,0,0,0.18)',
+    }}
+  >
+    <span
+      className={`block w-[24px] h-[24px] rounded-full transition-transform duration-200 relative ${
+        checked ? 'translate-x-[26px]' : 'translate-x-0'
+      }`}
+      style={{
+        background: checked
+          ? 'linear-gradient(180deg, #6EE7B7 0%, #22C55E 55%, #15803D 100%)'
+          : 'linear-gradient(180deg, #FCA5A5 0%, #EF4444 55%, #B91C1C 100%)',
+        border: checked ? '1.5px solid #14532D' : '1.5px solid #7F1D1D',
+        boxShadow: '0 2px 3px rgba(0,0,0,0.35), inset 0 2px 0 rgba(255,255,255,0.6)',
+      }}
+    >
+      <span className="absolute top-[3px] left-[4px] w-[7px] h-[4px] rounded-full bg-white/70 rotate-[-25deg]" />
+    </span>
+  </button>
 );

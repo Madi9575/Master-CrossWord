@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { BookOpen, Check, Globe, SlidersHorizontal } from 'lucide-react';
+import { Check, Globe, SlidersHorizontal } from 'lucide-react';
 import { LANGUAGES } from '../data/dictionaries';
 import { getTrophyForMonth } from '../data/trophies';
 import { DIFFICULTY_MODES, type SavedGameState } from '../engine/gameLogic';
@@ -13,6 +13,7 @@ import {
   type UserSettings,
 } from '../utils/storage';
 import {
+  BookGameIcon,
   CoinIcon,
   FlameGameIcon,
   GemRankIcon,
@@ -129,13 +130,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </header>
 
         {/* Primary Play Card (Concentric: 28px outer - 16px pad = 12px inner) */}
-        <section
-          style={{
-            backgroundColor: 'var(--lx-surface)',
-            border: '2px solid var(--lx-border)',
-          }}
-          className="rounded-[28px] p-[16px] space-y-5"
-        >
+        <section className="rounded-[28px] p-[16px] space-y-5 game-card-3d">
           <div className="flex items-start justify-between gap-3">
             <div>
               <p
@@ -247,13 +242,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </section>
 
         {/* Daily Cup Card — Concentric 24px - 12px = 12px, height-matched trophy box, 1-line date */}
-        <section
-          style={{
-            backgroundColor: 'var(--lx-surface)',
-            border: '2px solid var(--lx-border)',
-          }}
-          className="rounded-[24px] p-[12px] flex items-stretch justify-between gap-2.5"
-        >
+        <section className="rounded-[24px] p-[12px] flex items-stretch justify-between gap-2.5 game-card-3d">
           <div className="flex items-stretch gap-3 min-w-0 flex-1">
             <div
               style={{ backgroundColor: 'var(--lx-surface-muted)' }}
@@ -304,11 +293,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               playTap();
               onOpenShop();
             }}
-            style={{
-              backgroundColor: 'var(--lx-surface)',
-              border: '2px solid var(--lx-border)',
-            }}
-            className="rounded-[22px] p-[12px] text-left active:translate-y-[1px] transition cursor-pointer flex flex-col justify-between gap-2"
+            className="rounded-[22px] p-[12px] text-left active:translate-y-[2px] transition cursor-pointer flex flex-col justify-between gap-2 game-card-3d"
           >
             <div className="flex items-center justify-between">
               <ShopGameIcon className="w-8 h-8" />
@@ -333,14 +318,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               playTap();
               onOpenWordbook();
             }}
-            style={{
-              backgroundColor: 'var(--lx-surface)',
-              border: '2px solid var(--lx-border)',
-            }}
-            className="rounded-[22px] p-[12px] text-left active:translate-y-[1px] transition cursor-pointer flex flex-col justify-between gap-2"
+            className="rounded-[22px] p-[12px] text-left active:translate-y-[2px] transition cursor-pointer flex flex-col justify-between gap-2 game-card-3d"
           >
             <div className="flex items-center justify-between">
-              <BookOpen style={{ color: 'var(--lx-accent)' }} className="w-7 h-7 stroke-[2]" />
+              <BookGameIcon className="w-8 h-8" />
               <span className="text-[20px] font-black tabular-nums">{stats.learnedWords.length}</span>
             </div>
             <div>

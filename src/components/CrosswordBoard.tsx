@@ -169,13 +169,13 @@ export const CrosswordBoard: React.FC<CrosswordBoardProps> = ({
 
   return (
     <div className="w-full mx-auto px-2 flex justify-center">
-      {/* Near-3D Sculpted Physical Board Frame (Concentric: 18px outer - 6px pad = 12px inner grid) */}
+      {/* Exact Concentric 3D Board Geometry: 16px outer frame - 6px pad = 10px inner grid - 2px pad = 8px inner cells! */}
       <div
-        className="w-full rounded-[18px] p-[6px] game-board-frame"
+        className="w-full rounded-[16px] p-[6px] game-board-frame"
         style={{ maxWidth: `${maxWidthPx}px` }}
       >
         <div
-          className="w-full rounded-[12px] overflow-hidden"
+          className="w-full rounded-[10px] overflow-hidden"
           style={{
             aspectRatio: `${cols} / ${rows}`,
             backgroundColor: 'var(--lx-grid-line)',
@@ -191,12 +191,12 @@ export const CrosswordBoard: React.FC<CrosswordBoardProps> = ({
               return (
                 <div
                   key={cell.key}
-                  className="rounded-[4px] game-clue-3d flex items-center justify-center"
+                  className="rounded-[8px] p-[4px] game-clue-3d flex items-center justify-center"
                 >
                   <img
                     src="/app-icon-192.png"
                     alt=""
-                    className="w-[62%] h-[62%] rounded-[4px] opacity-60 object-cover pointer-events-none"
+                    className="w-full h-full rounded-[4px] opacity-85 object-cover pointer-events-none"
                   />
                 </div>
               );
@@ -207,7 +207,7 @@ export const CrosswordBoard: React.FC<CrosswordBoardProps> = ({
               return (
                 <div
                   key={cell.key}
-                  className="relative flex flex-col rounded-[4px] overflow-hidden game-clue-3d"
+                  className="relative flex flex-col rounded-[8px] overflow-hidden game-clue-3d"
                 >
                   {cell.clues.map((clueWord, idx) => {
                     const isActive = activeWordId === clueWord.id;
@@ -318,7 +318,7 @@ export const CrosswordBoard: React.FC<CrosswordBoardProps> = ({
                         ? 'inset 0 0 0 2px var(--lx-accent)'
                         : cellShadow,
                 }}
-                className={`relative rounded-[4px] flex items-center justify-center font-extrabold transition-colors duration-150 select-none ${
+                className={`relative rounded-[8px] flex items-center justify-center font-extrabold transition-colors duration-150 select-none ${
                   pending
                     ? 'lx-cell-pending touch-none cursor-grab active:cursor-grabbing z-[3]'
                     : locked

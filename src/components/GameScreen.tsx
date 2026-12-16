@@ -1619,7 +1619,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         }}
         className="w-full"
       >
-        <div className="w-full max-w-md mx-auto px-3.5 py-3 flex items-center justify-between gap-2">
+        <div className="w-full max-w-md mx-auto px-3.5 py-3 flex items-start justify-between gap-2.5">
           {pendingCount > 0 ? (
             <button
               type="button"
@@ -1635,7 +1635,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               <span className="w-12 h-12 rounded-full game-btn-circle flex items-center justify-center">
                 <RecallGameIcon className="w-7 h-7" />
               </span>
-              <span style={{ color: 'var(--lx-text-secondary)' }} className="text-[11px] font-bold">
+              <span style={{ color: 'var(--lx-text-secondary)' }} className="text-[11px] font-extrabold leading-none">
                 Rappel
               </span>
             </button>
@@ -1651,18 +1651,24 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 <SwapGameIcon className="w-7 h-7" />
                 {renderBoosterBadge(settings.freeShuffles)}
               </span>
-              <span style={{ color: 'var(--lx-text-secondary)' }} className="text-[11px] font-bold">
+              <span style={{ color: 'var(--lx-text-secondary)' }} className="text-[11px] font-extrabold leading-none">
                 Échanger
               </span>
             </button>
           )}
 
-          {/* Harmonized 3D Glossy Primary Action Pill: Valider / Passer */}
+          {/* Primary Action Button: Top pinned flush with side circles, 60px face + 6px 3D shadow = exact 66px height of side blocks! */}
           <button
             type="button"
             disabled={!isPlayerTurn || (pendingCount === 0 && mode === 'solo')}
             onClick={handlePrimaryAction}
-            className={`flex-1 max-w-[175px] h-13 rounded-[14px] font-black text-[16.5px] flex items-center justify-center gap-1.5 cursor-pointer ${
+            style={{
+              boxShadow:
+                pendingCount > 0 && isPlayerTurn
+                  ? '0 6px 0 #124E32, inset 0 2.5px 0 rgba(255,255,255,0.42), inset 0 -2px 0 rgba(0,0,0,0.16)'
+                  : '0 6px 0 #A89062, inset 0 2px 0 rgba(255,255,255,0.85)',
+            }}
+            className={`flex-1 max-w-[180px] h-[60px] rounded-[16px] font-black text-[18px] tracking-tight flex items-center justify-center gap-2 cursor-pointer ${
               pendingCount > 0 && isPlayerTurn
                 ? 'game-btn-emerald'
                 : mode === 'duel' && isPlayerTurn
@@ -1670,7 +1676,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                   : 'opacity-45 game-btn-cream cursor-not-allowed'
             }`}
           >
-            {pendingCount > 0 && isPlayerTurn && <CheckGameIcon className="w-5 h-5" />}
+            {pendingCount > 0 && isPlayerTurn && <CheckGameIcon className="w-5.5 h-5.5" />}
             <span>
               {aiThinking
                 ? `${diffConfig.aiName}…`
@@ -1682,7 +1688,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             </span>
           </button>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-start gap-2">
             <button
               type="button"
               disabled={!isPlayerTurn}
@@ -1694,7 +1700,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 <WordGameIcon className="w-7 h-7" />
                 {renderBoosterBadge(settings.freeWordReveals)}
               </span>
-              <span style={{ color: 'var(--lx-text-secondary)' }} className="text-[11px] font-bold">
+              <span style={{ color: 'var(--lx-text-secondary)' }} className="text-[11px] font-extrabold leading-none">
                 Mot
               </span>
             </button>
@@ -1710,7 +1716,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 <HintGameIcon className="w-7 h-7" />
                 {renderBoosterBadge(settings.freeHints)}
               </span>
-              <span style={{ color: 'var(--lx-text-secondary)' }} className="text-[11px] font-bold">
+              <span style={{ color: 'var(--lx-text-secondary)' }} className="text-[11px] font-extrabold leading-none">
                 Indice
               </span>
             </button>
