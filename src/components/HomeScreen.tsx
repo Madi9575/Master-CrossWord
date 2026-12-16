@@ -1,5 +1,6 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Compass, Globe, SlidersHorizontal } from 'lucide-react';
+import { getChapterInfo } from '../data/chapters';
 import { LANGUAGES } from '../data/dictionaries';
 import { getTrophyForMonth } from '../data/trophies';
 import type { SavedGameState } from '../engine/gameLogic';
@@ -38,6 +39,7 @@ interface HomeScreenProps {
   onPlayCampaignLevel: (levelNumber: number) => void;
   onClaimChapterChest: (chapterNumber: number) => void;
   onPlayTodayDaily: () => void;
+  onRegisterBackHandler?: (handler: (() => boolean) | null) => void;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
@@ -52,6 +54,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onPlayCampaignLevel,
   onClaimChapterChest,
   onPlayTodayDaily,
+  onRegisterBackHandler,
 }) => {
   const t = getStrings(settings.language);
   const localizedDiff = t.difficultyModes[settings.difficultyMode];
@@ -67,7 +70,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const displayUsername = account.isGuest ? t.guestMode : account.username;
   const currentLevel = Math.max(1, stats.campaignLevel);
   const chapterNumber = Math.floor((currentLevel - 1) / 5) + 1;
+  const chapterInfo = useMemo(
+    () => getChapterInfo(chapterNumber, settings.language),
+    [chapterNumber, settings.language]
+  );
   const currentNodeRef = useRef<HTMLButtonElement | null>(null);
+  const [jumpSignal, setJumpSignal] = useState(0);
 
   const currentSaveKey = `campaign-${currentLevel}_${settings.mode}_${settings.difficultyMode}_${settings.language}`;
   const currentSave = saves[currentSaveKey];
@@ -77,7 +85,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   const handleJumpToCurrent = () => {
     playTap();
-    currentNodeRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setJumpSignal((s) => s + 1);
+    window.setTimeout(() => {
+      currentNodeRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 40);
   };
 
   return (
@@ -151,9 +162,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             <div className="min-w-0">
               <p
                 style={{ color: 'var(--lx-text-muted)' }}
-                className="text-[11px] font-extrabold uppercase tracking-wider"
+                className="text-[11px] font-extrabold uppercase tracking-wider truncate"
               >
-                {t.chapter} {chapterNumber} · {t.chapterThemes[(chapterNumber - 1) % t.chapterThemes.length]}
+                {t.chapter} {chapterInfo.number} · {chapterInfo.title}
               </p>
               <h2 className="text-[24px] font-black tracking-tight leading-tight mt-0.5 truncate">
                 {t.puzzle} {currentLevel}
@@ -346,8 +357,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             stats={stats}
             saves={saves}
             currentNodeRef={currentNodeRef}
+            jumpToCurrentSignal={jumpSignal}
             onPlayLevel={onPlayCampaignLevel}
             onClaimChapterChest={onClaimChapterChest}
+            onRegisterBackHandler={onRegisterBackHandler}
           />
         </div>
       </div>

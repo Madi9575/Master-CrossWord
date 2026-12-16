@@ -1333,15 +1333,6 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
             </div>
           </div>
 
-          {!hasNextPuzzle && isDuel && (
-            <p
-              style={{ backgroundColor: 'var(--lx-gold-soft)', color: '#78350F' }}
-              className="rounded-[10px] px-3 py-1.5 text-[11.5px] font-bold text-center"
-            >
-              {t.winToUnlockNote}
-            </p>
-          )}
-
           <div className="space-y-2 pt-0.5">
             {hasNextPuzzle ? (
               <>

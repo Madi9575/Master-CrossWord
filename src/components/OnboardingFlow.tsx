@@ -30,19 +30,26 @@ const COUNTRIES = [
 ];
 
 interface OnboardingFlowProps {
-  initialStep?: 'language' | 'account';
+  step?: 'language' | 'account';
   currentLang: DictionaryLang;
+  onStepChange?: (step: 'language' | 'account') => void;
   onSelectLanguage: (lang: DictionaryLang) => void;
   onCompleteAccount: (payload: AccountSignInPayload) => void;
 }
 
 export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
-  initialStep = 'language',
+  step: controlledStep = 'language',
   currentLang,
+  onStepChange,
   onSelectLanguage,
   onCompleteAccount,
 }) => {
-  const [step, setStep] = useState<'language' | 'account'>(initialStep);
+  const [localStep, setLocalStep] = useState<'language' | 'account'>(controlledStep);
+  const step = onStepChange ? controlledStep : localStep;
+  const setStep = (next: 'language' | 'account') => {
+    if (onStepChange) onStepChange(next);
+    else setLocalStep(next);
+  };
   const [pickedLang, setPickedLang] = useState<DictionaryLang>(currentLang);
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');

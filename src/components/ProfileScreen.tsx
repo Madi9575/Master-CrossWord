@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { LANGUAGES, type DictionaryLang } from '../data/dictionaries';
 import { getTrophiesForLang } from '../data/trophies';
 import { fmt, getStrings } from '../i18n/translations';
@@ -30,7 +30,8 @@ import {
 export type ProfileSubView = 'menu' | 'rewards' | 'wordbook' | 'achievements' | 'dictionaries';
 
 interface ProfileScreenProps {
-  initialSubView?: ProfileSubView;
+  subView: ProfileSubView;
+  onChangeSubView: (sub: ProfileSubView) => void;
   account: UserAccount;
   settings: UserSettings;
   stats: PlayerStats;
@@ -72,7 +73,8 @@ function ProgressRing({ pct }: { pct: number }) {
 }
 
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({
-  initialSubView = 'menu',
+  subView,
+  onChangeSubView,
   account,
   settings,
   stats,
@@ -85,12 +87,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onOpenSubscription,
 }) => {
   const t = getStrings(settings.language);
-  const [subView, setSubView] = useState<ProfileSubView>(initialSubView);
+  const setSubView = onChangeSubView;
   const [rewardTab, setRewardTab] = useState<'coupes' | 'medailles'>('coupes');
-
-  useEffect(() => {
-    setSubView(initialSubView);
-  }, [initialSubView]);
 
   const activeLangMeta = LANGUAGES.find((l) => l.code === settings.language) ?? LANGUAGES[0];
   const localizedDiff = t.difficultyModes[settings.difficultyMode];

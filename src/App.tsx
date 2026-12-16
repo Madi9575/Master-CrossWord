@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
+import { LEVELS_PER_CHAPTER, TOTAL_CHAPTERS, TOTAL_LEVELS } from './data/chapters';
 import type { DictionaryLang } from './data/dictionaries';
 import type { PuzzleDefinition, PuzzleWord } from './data/puzzles';
 import {
@@ -10,7 +11,7 @@ import {
 } from './engine/gameLogic';
 import { generateCampaignPuzzle, generateDailyPuzzle } from './engine/puzzleGenerator';
 import { fmt, getStrings } from './i18n/translations';
-import { playGrandVictoryFanfare, setHapticsEnabled, setSoundEnabled, stopAllSounds } from './utils/sound';
+import { playGrandVictoryFanfare, playTap, setHapticsEnabled, setSoundEnabled, stopAllSounds } from './utils/sound';
 import {
   ACHIEVEMENTS,
   defaultCountryForLang,
@@ -75,6 +76,14 @@ const THEME_BG_HEX: Record<AppTheme, string> = {
 };
 
 const SPLASH_EMERALD = '#123D2C';
+const DOUBLE_BACK_EXIT_MS = 2000;
+
+declare global {
+  interface Window {
+    __mcwHandleBack?: () => boolean;
+    Capacitor?: { isNativePlatform?: () => boolean };
+  }
+}
 
 export function App() {
   const [account, setAccount] = useState<UserAccount>(() => loadActiveAccount());
@@ -89,9 +98,19 @@ export function App() {
   );
 
   const [activeTab, setActiveTab] = useState<MainTab>('home');
-  const [profileInitialSub, setProfileInitialSub] = useState<ProfileSubView>('menu');
+  const [profileSubView, setProfileSubView] = useState<ProfileSubView>('menu');
   const [showSettings, setShowSettings] = useState(false);
   const [activeSession, setActiveSession] = useState<ActiveSession | null>(null);
+  const [showExitToast, setShowExitToast] = useState(false);
+
+  const childBackHandlerRef = useRef<(() => boolean) | null>(null);
+  const lastBackPressRef = useRef(0);
+  const exitToastTimerRef = useRef<number | null>(null);
+  const handleBackRef = useRef<() => boolean>(() => true);
+
+  const registerChildBackHandler = useCallback((handler: (() => boolean) | null) => {
+    childBackHandlerRef.current = handler;
+  }, []);
 
   // ALWAYS show the seamless emerald splash on launch — even on first launch before OnboardingFlow!
   const [splashState, setSplashState] = useState<{ subtitle: string; durationMs: number } | null>(
@@ -259,9 +278,10 @@ export function App() {
 
   const startCampaignLevel = useCallback(
     (levelNumber: number) => {
+      const clampedLevel = Math.max(1, Math.min(TOTAL_LEVELS, levelNumber));
       stopAllSounds();
       const puzzle = generateCampaignPuzzle(
-        levelNumber,
+        clampedLevel,
         activeTier,
         settings.language,
         stats.recentUsedWords ?? []
@@ -270,13 +290,13 @@ export function App() {
       const boosters = consumeArmedBoosters();
       const locDiff = t.difficultyModes[settings.difficultyMode].shortLabel;
       setSplashState({
-        subtitle: `${t.puzzle} ${levelNumber} · ${locDiff}`,
+        subtitle: `${t.puzzle} ${clampedLevel} · ${locDiff}`,
         durationMs: 750,
       });
       setActiveSession({
         puzzle,
         isDaily: false,
-        campaignLevel: levelNumber,
+        campaignLevel: clampedLevel,
         ...boosters,
       });
     },
@@ -319,8 +339,12 @@ export function App() {
 
   const handleClaimChapterChest = useCallback(
     (chapterNumber: number) => {
-      const chapterEnd = chapterNumber * 5;
-      if (stats.campaignLevel <= chapterEnd) return;
+      if (chapterNumber < 1 || chapterNumber > TOTAL_CHAPTERS) return;
+      const chapterEnd = chapterNumber * LEVELS_PER_CHAPTER;
+      const chapterCleared =
+        stats.campaignLevel > chapterEnd ||
+        Boolean(stats.records[`campaign-${chapterEnd}`]?.completed);
+      if (!chapterCleared) return;
       if ((stats.claimedChapterChests ?? []).includes(chapterNumber)) return;
 
       setStats((prev) => {
@@ -358,7 +382,14 @@ export function App() {
         colors: ['#F5B025', '#249E66', '#FFE169', '#F97316'],
       });
     },
-    [account.id, stats.campaignLevel, stats.claimedChapterChests, t.chestRewardSub, t.chestRewardTitle]
+    [
+      account.id,
+      stats.campaignLevel,
+      stats.claimedChapterChests,
+      stats.records,
+      t.chestRewardSub,
+      t.chestRewardTitle,
+    ]
   );
 
   const handleBackFromGame = useCallback(() => {
@@ -461,12 +492,13 @@ export function App() {
             ? [...prev.dailyCompletedDates, dateKey]
             : prev.dailyCompletedDates;
 
-        // Enforce win_to_unlock: in Duel mode, player must win or draw to unlock the next level!
+        // Completing a grid (even on a Duel loss) unlocks the next level up to TOTAL_LEVELS.
+        // Wins and stars still control win streaks, win count, and bonus rewards.
         const nextCampaignLevel =
           result.campaignLevel !== undefined &&
           result.canUnlockNext &&
           result.campaignLevel >= prev.campaignLevel
-            ? result.campaignLevel + 1
+            ? Math.min(TOTAL_LEVELS, result.campaignLevel + 1)
             : prev.campaignLevel;
 
         const nextConsecutiveWins = result.won ? (prev.consecutiveWins ?? 0) + 1 : 0;
@@ -556,11 +588,15 @@ export function App() {
   const handleNextPuzzle = useCallback(() => {
     if (!activeSession) return;
     if (activeSession.campaignLevel !== undefined) {
+      if (activeSession.campaignLevel >= TOTAL_LEVELS) {
+        handleBackFromGame();
+        return;
+      }
       startCampaignLevel(activeSession.campaignLevel + 1);
     } else {
-      startCampaignLevel(stats.campaignLevel);
+      startCampaignLevel(Math.min(TOTAL_LEVELS, stats.campaignLevel));
     }
-  }, [activeSession, startCampaignLevel, stats.campaignLevel]);
+  }, [activeSession, handleBackFromGame, startCampaignLevel, stats.campaignLevel]);
 
   const handleSubscribe = useCallback(
     (plan: SubscriptionPlan) => {
@@ -589,12 +625,188 @@ export function App() {
 
   const activeCelebration = celebrationQueue[0] ?? null;
 
+  // Hierarchical Back / Edge-Swipe handler with Xender-style double-back-to-exit at root
+  useEffect(() => {
+    handleBackRef.current = () => {
+      const consume = () => {
+        if (lastBackPressRef.current !== 0) {
+          lastBackPressRef.current = 0;
+          setShowExitToast(false);
+          if (exitToastTimerRef.current !== null) {
+            window.clearTimeout(exitToastTimerRef.current);
+            exitToastTimerRef.current = null;
+          }
+        }
+        return true;
+      };
+
+      // Never exit during splash animation
+      if (splashState) return consume();
+
+      // Topmost overlays & modals first
+      if (activeAd) {
+        setActiveAd(null);
+        return consume();
+      }
+      if (activeCelebration) {
+        setCelebrationQueue((q) => q.slice(1));
+        return consume();
+      }
+      if (showSubscription) {
+        setShowSubscription(false);
+        return consume();
+      }
+      if (showRules) {
+        setShowRules(false);
+        return consume();
+      }
+      if (showInstall) {
+        setShowInstall(false);
+        return consume();
+      }
+      if (rewardGate) {
+        setRewardGate(null);
+        return consume();
+      }
+      if (showShop) {
+        setShowShop(false);
+        return consume();
+      }
+      if (showLeaderboard) {
+        setShowLeaderboard(false);
+        return consume();
+      }
+
+      // Onboarding / switch-account flow
+      if (onboardingStep) {
+        if (hasCompletedOnboarding()) {
+          playTap();
+          setOnboardingStep(null);
+          return consume();
+        }
+        if (onboardingStep === 'account') {
+          playTap();
+          setOnboardingStep('language');
+          return consume();
+        }
+        // First-launch language screen falls through to double-back exit guard
+      } else {
+        if (showSettings) {
+          playTap();
+          setSaves(loadAllSaves(account.id));
+          setShowSettings(false);
+          return consume();
+        }
+
+        // Delegate to active screen's internal overlays (GameScreen popovers/exit, JourneyPath explorer)
+        if (childBackHandlerRef.current && childBackHandlerRef.current()) {
+          return consume();
+        }
+
+        if (activeSession) {
+          playTap();
+          handleBackFromGame();
+          return consume();
+        }
+
+        if (activeTab === 'profile' && profileSubView !== 'menu') {
+          playTap();
+          setProfileSubView('menu');
+          return consume();
+        }
+
+        if (activeTab !== 'home') {
+          playTap();
+          setSaves(loadAllSaves(account.id));
+          setProfileSubView('menu');
+          setActiveTab('home');
+          return consume();
+        }
+      }
+
+      // Root screen: require pressing Back twice within 2 seconds to exit
+      const now = Date.now();
+      if (now - lastBackPressRef.current <= DOUBLE_BACK_EXIT_MS) {
+        if (exitToastTimerRef.current !== null) {
+          window.clearTimeout(exitToastTimerRef.current);
+          exitToastTimerRef.current = null;
+        }
+        setShowExitToast(false);
+        lastBackPressRef.current = 0;
+        return false; // Allow exit
+      }
+
+      lastBackPressRef.current = now;
+      playTap();
+      setShowExitToast(true);
+      if (exitToastTimerRef.current !== null) {
+        window.clearTimeout(exitToastTimerRef.current);
+      }
+      exitToastTimerRef.current = window.setTimeout(() => {
+        setShowExitToast(false);
+        exitToastTimerRef.current = null;
+      }, DOUBLE_BACK_EXIT_MS);
+      return true;
+    };
+  }, [
+    account.id,
+    activeAd,
+    activeCelebration,
+    activeSession,
+    activeTab,
+    handleBackFromGame,
+    onboardingStep,
+    profileSubView,
+    rewardGate,
+    showInstall,
+    showLeaderboard,
+    showRules,
+    showSettings,
+    showShop,
+    showSubscription,
+    splashState,
+  ]);
+
+  useEffect(() => {
+    window.__mcwHandleBack = () => handleBackRef.current();
+
+    const isNative = Boolean(window.Capacitor?.isNativePlatform?.());
+    let onPopState: (() => void) | null = null;
+
+    if (!isNative) {
+      // Keep a sentinel history entry on mobile browsers / PWAs so swipe-back & hardware Back stay inside the app
+      if (!window.history.state || !window.history.state.mcwGuard) {
+        window.history.pushState({ mcwGuard: true }, '');
+      }
+      onPopState = () => {
+        const handled = handleBackRef.current();
+        if (handled) {
+          window.history.pushState({ mcwGuard: true }, '');
+        } else {
+          // Second back within 2s — leave the app cleanly
+          window.history.back();
+        }
+      };
+      window.addEventListener('popstate', onPopState);
+    }
+
+    return () => {
+      delete window.__mcwHandleBack;
+      if (onPopState) window.removeEventListener('popstate', onPopState);
+      if (exitToastTimerRef.current !== null) {
+        window.clearTimeout(exitToastTimerRef.current);
+        exitToastTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const renderMainContent = () => {
     if (onboardingStep) {
       return (
         <OnboardingFlow
-          initialStep={onboardingStep}
+          step={onboardingStep}
           currentLang={settings.language}
+          onStepChange={setOnboardingStep}
           onSelectLanguage={handleChangeLanguage}
           onCompleteAccount={handleCompleteOnboardingAccount}
         />
@@ -663,6 +875,7 @@ export function App() {
           onFinishGame={handleFinishGame}
           onNextPuzzle={handleNextPuzzle}
           onBackHome={handleBackFromGame}
+          onRegisterBackHandler={registerChildBackHandler}
         />
       );
     }
@@ -679,12 +892,13 @@ export function App() {
             onOpenShop={() => setShowShop(true)}
             onOpenLeaderboard={() => setShowLeaderboard(true)}
             onOpenWordbook={() => {
-              setProfileInitialSub('wordbook');
+              setProfileSubView('wordbook');
               setActiveTab('profile');
             }}
             onPlayCampaignLevel={startCampaignLevel}
             onClaimChapterChest={handleClaimChapterChest}
             onPlayTodayDaily={() => startDailyDate(getTodayKey())}
+            onRegisterBackHandler={registerChildBackHandler}
           />
         )}
 
@@ -698,7 +912,8 @@ export function App() {
 
         {activeTab === 'profile' && (
           <ProfileScreen
-            initialSubView={profileInitialSub}
+            subView={profileSubView}
+            onChangeSubView={setProfileSubView}
             account={account}
             settings={settings}
             stats={stats}
@@ -717,7 +932,7 @@ export function App() {
           activeTab={activeTab}
           onSelectTab={(tab) => {
             setSaves(loadAllSaves(account.id));
-            if (tab === 'profile') setProfileInitialSub('menu');
+            if (tab === 'profile') setProfileSubView('menu');
             setActiveTab(tab);
           }}
         />
@@ -754,7 +969,7 @@ export function App() {
             stopAllSounds();
             setActiveSession(null);
             setShowSettings(false);
-            setProfileInitialSub(sub);
+            setProfileSubView(sub);
             setActiveTab('profile');
           }}
           onKeepPlaying={() => setCelebrationQueue((q) => q.slice(1))}
@@ -863,6 +1078,16 @@ export function App() {
           onTriggerInstall={handleTriggerInstall}
           onClose={() => setShowInstall(false)}
         />
+      )}
+
+      {showExitToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="mcw-exit-toast pointer-events-none fixed left-1/2 bottom-24 z-[120] max-w-[calc(100vw-32px)] px-4 py-2.5 rounded-full bg-[#102F23]/95 border border-[#43C984]/45 text-[#F6F2E8] text-[13px] font-extrabold shadow-xl whitespace-nowrap backdrop-blur-md"
+        >
+          {onboardingStep === 'language' ? splashStrings.pressBackAgainToExit : t.pressBackAgainToExit}
+        </div>
       )}
     </>
   );

@@ -524,15 +524,67 @@
   box-shadow: 0 5px 0 #0D2D21, inset 0 2px 0 rgba(255, 255, 255, 0.2);
   color: #F8F4EA;
 }
-[data-theme='brume'] .journey-chapter-banner {
+.journey-banner-emerald {
+  background: linear-gradient(180deg, #22644B 0%, #164835 100%);
+  border-color: #0E3124;
+  box-shadow: 0 5px 0 #0D2D21, inset 0 2px 0 rgba(255, 255, 255, 0.2);
+}
+.journey-banner-teal {
+  background: linear-gradient(180deg, #1E636B 0%, #13464C 100%);
+  border-color: #0C2F33;
+  box-shadow: 0 5px 0 #0B2B2F, inset 0 2px 0 rgba(255, 255, 255, 0.2);
+}
+.journey-banner-sapphire {
+  background: linear-gradient(180deg, #275882 0%, #1A3E5D 100%);
+  border-color: #112A40;
+  box-shadow: 0 5px 0 #0F263A, inset 0 2px 0 rgba(255, 255, 255, 0.2);
+}
+.journey-banner-amber {
+  background: linear-gradient(180deg, #7A5423 0%, #573B17 100%);
+  border-color: #3D290F;
+  box-shadow: 0 5px 0 #36240D, inset 0 2px 0 rgba(255, 255, 255, 0.2);
+}
+.journey-banner-plum {
+  background: linear-gradient(180deg, #56426B 0%, #3C2D4D 100%);
+  border-color: #291E35;
+  box-shadow: 0 5px 0 #241A2F, inset 0 2px 0 rgba(255, 255, 255, 0.2);
+}
+.journey-banner-olive {
+  background: linear-gradient(180deg, #436232 0%, #2E4522 100%);
+  border-color: #1F2F17;
+  box-shadow: 0 5px 0 #1B2914, inset 0 2px 0 rgba(255, 255, 255, 0.2);
+}
+[data-theme='brume'] .journey-banner-emerald {
   background: linear-gradient(180deg, #2A6393 0%, #1B466B 100%);
   border-color: #13314B;
   box-shadow: 0 5px 0 #102B42, inset 0 2px 0 rgba(255, 255, 255, 0.22);
 }
 [data-theme='nuit'] .journey-chapter-banner {
-  background: linear-gradient(180deg, #225442 0%, #15382C 100%);
-  border-color: #2F7159;
-  box-shadow: 0 5px 0 #0A1B15, inset 0 2px 0 rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow: 0 5px 0 #08120E, inset 0 2px 0 rgba(255, 255, 255, 0.12);
+}
+
+/* Xender-style double-back exit confirmation toast */
+@keyframes mcwToastIn {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 14px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+.mcw-exit-toast {
+  animation: mcwToastIn 0.18s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 /* Folded 3D Victory Ribbon Banner */

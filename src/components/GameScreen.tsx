@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
 import { Info, Infinity as InfinityIcon, Play, X } from 'lucide-react';
+import { TOTAL_LEVELS } from '../data/chapters';
 import type { PuzzleDefinition, PuzzleWord } from '../data/puzzles';
 import {
   DIFFICULTY_MODES,
@@ -92,6 +93,7 @@ interface GameScreenProps {
   }) => void;
   onNextPuzzle: () => void;
   onBackHome: () => void;
+  onRegisterBackHandler?: (handler: (() => boolean) | null) => void;
 }
 
 interface DragState {
@@ -185,6 +187,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   onFinishGame,
   onNextPuzzle,
   onBackHome,
+  onRegisterBackHandler,
 }) => {
   const t = getStrings(settings.language);
   const board = useMemo(() => buildBoardModel(puzzle), [puzzle]);
@@ -423,7 +426,30 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
   const isVictory = game.mode === 'solo' || game.playerScore > game.aiScore;
   const isDraw = game.mode === 'duel' && game.playerScore === game.aiScore;
-  const canUnlockNext = isDaily || isVictory || isDraw;
+  // Finishing any grid (Solo or Duel, even on a loss) unlocks the next level; wins & stars grant bonus rewards.
+  const canUnlockNext = true;
+
+  useEffect(() => {
+    if (!onRegisterBackHandler) return;
+    onRegisterBackHandler(() => {
+      if (showPatienceModal) {
+        setShowPatienceModal(false);
+        return true;
+      }
+      if (showCluePopover) {
+        setShowCluePopover(false);
+        return true;
+      }
+      if (showScorePopover) {
+        setShowScorePopover(false);
+        return true;
+      }
+      playTap();
+      onBackHome();
+      return true;
+    });
+    return () => onRegisterBackHandler(null);
+  }, [onBackHome, onRegisterBackHandler, showCluePopover, showPatienceModal, showScorePopover]);
 
   const xpEarned = useMemo(() => {
     const base = Math.max(25, game.playerScore);
@@ -2189,7 +2215,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           totalXpAfter={totalXpBefore + xpEarned}
           consecutiveWins={isVictory ? consecutiveWins + 1 : 0}
           isDaily={isDaily}
-          hasNextPuzzle={canUnlockNext}
+          hasNextPuzzle={isDaily || (campaignLevel ?? 1) < TOTAL_LEVELS}
           onReplay={handleReplay}
           onNextPuzzle={() => {
             stopAllSounds();
