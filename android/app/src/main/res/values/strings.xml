@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Master CrossWord</string>
+    <string name="title_activity_main">Master CrossWord</string>
+    <string name="package_name">com.mastercrossword.app</string>
+    <string name="custom_url_scheme">com.mastercrossword.app</string>
+</resources>

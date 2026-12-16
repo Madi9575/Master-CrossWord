@@ -1,0 +1,321 @@
+import type { DictionaryLang } from '../data/dictionaries';
+import type { DifficultyModeId, GameMode, SavedGameState } from '../engine/gameLogic';
+
+const SAVES_KEY = 'mcw_saves_v6';
+const STATS_KEY = 'lexia_stats_v1';
+const SETTINGS_KEY = 'lexia_settings_v1';
+
+export type SubscriptionPlan = 'monthly' | 'annual';
+export type AppTheme = 'ivoire' | 'brume' | 'nuit';
+
+export interface LearnedWord {
+  word: string;
+  clue: string;
+  lang: DictionaryLang;
+  learnedAt: number;
+}
+
+export interface UserSettings {
+  difficultyMode: DifficultyModeId; // Definitive until changed in Paramètres
+  language: DictionaryLang;
+  theme: AppTheme;
+  mode: GameMode;
+  soundEnabled: boolean;
+  hapticsEnabled: boolean;
+  animatedReactions: boolean;
+  isSubscribed: boolean;
+  subscriptionPlan?: SubscriptionPlan;
+  freeHints: number;
+  freeShuffles: number;
+  freeWordReveals: number;
+}
+
+export interface PuzzleRecord {
+  completed: boolean;
+  wins: number;
+  bestScore: number;
+  lastPlayedAt: number;
+}
+
+export interface PlayerStats {
+  campaignLevel: number;
+  gamesPlayed: number;
+  gamesWon: number;
+  consecutiveWins: number;
+  bestConsecutiveWins: number;
+  totalWordsCompleted: number;
+  totalLettersPlaced: number;
+  totalBonusCellsHit: number;
+  totalFullRacks: number;
+  totalXp: number;
+  bestSingleScore: number;
+  bestPrecisionStreak: number;
+  languagesPlayed: DictionaryLang[];
+  dailyCompletedDates: string[]; // YYYY-MM-DD
+  loginDays: string[]; // YYYY-MM-DD
+  learnedWords: LearnedWord[];
+  recentUsedWords: string[]; // Rolling history of last 180 words seen -> ZERO consecutive repeats!
+  records: Record<string, PuzzleRecord>;
+}
+
+const DEFAULT_SETTINGS: UserSettings = {
+  difficultyMode: 'facile_1',
+  language: 'fr',
+  theme: 'ivoire',
+  mode: 'duel',
+  soundEnabled: true,
+  hapticsEnabled: true,
+  animatedReactions: true,
+  isSubscribed: false,
+  freeHints: 2,
+  freeShuffles: 1,
+  freeWordReveals: 1,
+};
+
+const DEFAULT_STATS: PlayerStats = {
+  campaignLevel: 1,
+  gamesPlayed: 0,
+  gamesWon: 0,
+  consecutiveWins: 0,
+  bestConsecutiveWins: 0,
+  totalWordsCompleted: 0,
+  totalLettersPlaced: 0,
+  totalBonusCellsHit: 0,
+  totalFullRacks: 0,
+  totalXp: 0,
+  bestSingleScore: 0,
+  bestPrecisionStreak: 0,
+  languagesPlayed: ['fr'],
+  dailyCompletedDates: [],
+  loginDays: [],
+  learnedWords: [],
+  recentUsedWords: [],
+  records: {},
+};
+
+export function loadSettings(): UserSettings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return DEFAULT_SETTINGS;
+    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+export function saveSettings(settings: UserSettings) {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  } catch {
+    // ignore
+  }
+}
+
+export function loadStats(): PlayerStats {
+  try {
+    const raw = localStorage.getItem(STATS_KEY);
+    const parsed: PlayerStats = raw ? { ...DEFAULT_STATS, ...JSON.parse(raw) } : { ...DEFAULT_STATS };
+    const today = getTodayKey();
+    if (!parsed.loginDays.includes(today)) {
+      parsed.loginDays = [...parsed.loginDays, today];
+      saveStats(parsed);
+    }
+    return parsed;
+  } catch {
+    return { ...DEFAULT_STATS, loginDays: [getTodayKey()] };
+  }
+}
+
+export function saveStats(stats: PlayerStats) {
+  try {
+    localStorage.setItem(STATS_KEY, JSON.stringify(stats));
+  } catch {
+    // ignore
+  }
+}
+
+export function loadAllSaves(): Record<string, SavedGameState> {
+  try {
+    const raw = localStorage.getItem(SAVES_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw);
+  } catch {
+    return {};
+  }
+}
+
+export function loadGameSave(saveKey: string): SavedGameState | null {
+  const all = loadAllSaves();
+  return all[saveKey] ?? null;
+}
+
+export function saveGameState(saveKey: string, state: SavedGameState) {
+  try {
+    const all = loadAllSaves();
+    all[saveKey] = state;
+    localStorage.setItem(SAVES_KEY, JSON.stringify(all));
+  } catch {
+    // ignore
+  }
+}
+
+export function deleteGameSave(saveKey: string) {
+  try {
+    const all = loadAllSaves();
+    delete all[saveKey];
+    localStorage.setItem(SAVES_KEY, JSON.stringify(all));
+  } catch {
+    // ignore
+  }
+}
+
+export function getTodayKey(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function formatDateShortFrench(dateKey: string): string {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, d || 1);
+  try {
+    return new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' }).format(dt);
+  } catch {
+    return dateKey;
+  }
+}
+
+export function computeDailyStreak(dates: string[]): number {
+  if (!dates.length) return 0;
+  const set = new Set(dates);
+  let streak = 0;
+  const cursor = new Date();
+  const fmt = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+  if (!set.has(fmt(cursor))) {
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  while (set.has(fmt(cursor))) {
+    streak++;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  return streak;
+}
+
+export function computePlayerLevel(totalXp: number) {
+  const xpPerLevel = 150;
+  const level = Math.floor(totalXp / xpPerLevel) + 1;
+  const currentXp = totalXp % xpPerLevel;
+  return {
+    level,
+    currentXp,
+    nextLevelXp: xpPerLevel,
+    progressPct: Math.round((currentXp / xpPerLevel) * 100),
+  };
+}
+
+export interface AchievementDef {
+  id: string;
+  title: string;
+  description: string;
+  xp: number;
+  target: number;
+  illustration: string;
+  getValue: (stats: PlayerStats) => number;
+}
+
+export const ACHIEVEMENTS: AchievementDef[] = [
+  {
+    id: 'first-steps',
+    title: 'Premiers pas',
+    description: 'Résoudre 3 casse-tête',
+    xp: 500,
+    target: 3,
+    illustration: '/illustrations/soleil.png',
+    getValue: (s) => s.gamesPlayed,
+  },
+  {
+    id: 'first-daily',
+    title: 'Premier trophée quotidien',
+    description: 'Terminer 1 casse-tête quotidien',
+    xp: 500,
+    target: 1,
+    illustration: '/illustrations/trophy.png',
+    getValue: (s) => s.dailyCompletedDates.length,
+  },
+  {
+    id: 'letters-100',
+    title: 'On prend ses repères',
+    description: 'Placer 100 lettres justes',
+    xp: 500,
+    target: 100,
+    illustration: '/illustrations/cle.png',
+    getValue: (s) => s.totalLettersPlaced,
+  },
+  {
+    id: 'wins-5',
+    title: 'Esprit de duel',
+    description: 'Remporter 5 parties',
+    xp: 750,
+    target: 5,
+    illustration: '/illustrations/cadeau.png',
+    getValue: (s) => s.gamesWon,
+  },
+  {
+    id: 'login-7',
+    title: 'En veux-tu en voilà',
+    description: 'Se connecter 7 jours',
+    xp: 1500,
+    target: 7,
+    illustration: '/illustrations/lampe.png',
+    getValue: (s) => s.loginDays.length,
+  },
+  {
+    id: 'letters-500',
+    title: 'On accélère le mouvement',
+    description: 'Placer 500 lettres justes',
+    xp: 1000,
+    target: 500,
+    illustration: '/illustrations/piano.png',
+    getValue: (s) => s.totalLettersPlaced,
+  },
+  {
+    id: 'daily-10',
+    title: 'Passion de trophées',
+    description: 'Terminer 10 casse-tête quotidiens',
+    xp: 1000,
+    target: 10,
+    illustration: '/illustrations/trophy.png',
+    getValue: (s) => s.dailyCompletedDates.length,
+  },
+  {
+    id: 'puzzles-25',
+    title: 'Acclimatation',
+    description: 'Résoudre 25 casse-tête',
+    xp: 1500,
+    target: 25,
+    illustration: '/illustrations/pomme.png',
+    getValue: (s) => s.gamesPlayed,
+  },
+  {
+    id: 'login-30',
+    title: 'Fidèle au poste',
+    description: 'Se connecter 30 jours',
+    xp: 2500,
+    target: 30,
+    illustration: '/illustrations/lavande.png',
+    getValue: (s) => s.loginDays.length,
+  },
+  {
+    id: 'letters-5000',
+    title: 'Gourou des mots',
+    description: 'Placer 5 000 lettres justes',
+    xp: 5000,
+    target: 5000,
+    illustration: '/illustrations/trophy.png',
+    getValue: (s) => s.totalLettersPlaced,
+  },
+];

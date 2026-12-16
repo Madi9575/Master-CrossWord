@@ -1,0 +1,215 @@
+@import "tailwindcss";
+
+:root,
+[data-theme='ivoire'] {
+  --lx-bg: #F6F4EF;
+  --lx-board-bg: #FAF9F5;
+  --lx-surface: #FFFFFF;
+  --lx-surface-muted: #EFECE5;
+  --lx-border: #E2DDD2;
+  --lx-grid-line: #CEC8BC;
+  --lx-grid-frame: #9B9588;
+  --lx-text: #1B231F;
+  --lx-text-secondary: #5B645F;
+  --lx-text-muted: #868E89;
+
+  --lx-accent: #1C6B56;
+  --lx-accent-hover: #155645;
+  --lx-accent-soft: #E8F2EE;
+  --lx-accent-ring: #1C6B56;
+
+  --lx-clue-bg: #E6EFEA;
+  --lx-clue-active: #D4E6DC;
+  --lx-clue-done: #EEF3F0;
+  --lx-clue-text: #1C2722;
+  --lx-clue-arrow: #587066;
+
+  --lx-cell-bg: #FFFFFF;
+  --lx-cell-word: #F2F7F4;
+  --lx-cell-focus: #E4F0EA;
+  --lx-cell-bonus: #FAF3E2;
+
+  --lx-tile-top: #FAF3E5;
+  --lx-tile-bottom: #EFE4CE;
+  --lx-tile-border: #D9C8A8;
+  --lx-tile-shadow: #CBB792;
+  --lx-tile-text: #1B231F;
+
+  --lx-gold: #B87324;
+  --lx-gold-soft: #F7EEDD;
+}
+
+[data-theme='brume'] {
+  --lx-bg: #F2F4F7;
+  --lx-board-bg: #F9FAFC;
+  --lx-surface: #FFFFFF;
+  --lx-surface-muted: #EAEFF5;
+  --lx-border: #DCE3EC;
+  --lx-grid-line: #C7D1DF;
+  --lx-grid-frame: #8F9FB3;
+  --lx-text: #1B232E;
+  --lx-text-secondary: #586575;
+  --lx-text-muted: #8592A2;
+
+  --lx-accent: #295D8A;
+  --lx-accent-hover: #204B70;
+  --lx-accent-soft: #E8F0F8;
+  --lx-accent-ring: #295D8A;
+
+  --lx-clue-bg: #E4EDF6;
+  --lx-clue-active: #D0E1F1;
+  --lx-clue-done: #EDF2F8;
+  --lx-clue-text: #1B2938;
+  --lx-clue-arrow: #5A7086;
+
+  --lx-cell-bg: #FFFFFF;
+  --lx-cell-word: #F2F6FB;
+  --lx-cell-focus: #E4EEF8;
+  --lx-cell-bonus: #FBF4E4;
+
+  --lx-tile-top: #FAF4E8;
+  --lx-tile-bottom: #EFE5D1;
+  --lx-tile-border: #DACAA9;
+  --lx-tile-shadow: #CCB995;
+  --lx-tile-text: #1B232E;
+
+  --lx-gold: #B57326;
+  --lx-gold-soft: #F8F0E0;
+}
+
+[data-theme='nuit'] {
+  --lx-bg: #121514;
+  --lx-board-bg: #141817;
+  --lx-surface: #1B201E;
+  --lx-surface-muted: #242B28;
+  --lx-border: #2C3431;
+  --lx-grid-line: #303A36;
+  --lx-grid-frame: #46544E;
+  --lx-text: #ECEFEA;
+  --lx-text-secondary: #A3B0AA;
+  --lx-text-muted: #707E77;
+
+  --lx-accent: #3FA686;
+  --lx-accent-hover: #338F72;
+  --lx-accent-soft: #1E302A;
+  --lx-accent-ring: #3FA686;
+
+  --lx-clue-bg: #202C28;
+  --lx-clue-active: #2A3D36;
+  --lx-clue-done: #1B2421;
+  --lx-clue-text: #DDE7E2;
+  --lx-clue-arrow: #7E9F92;
+
+  --lx-cell-bg: #171C1A;
+  --lx-cell-word: #1E2824;
+  --lx-cell-focus: #24352E;
+  --lx-cell-bonus: #292419;
+
+  --lx-tile-top: #322D24;
+  --lx-tile-bottom: #27231B;
+  --lx-tile-border: #4D4436;
+  --lx-tile-shadow: #15120E;
+  --lx-tile-text: #F4ECDA;
+
+  --lx-gold: #D99B48;
+  --lx-gold-soft: #2B2419;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    background-color: var(--lx-bg);
+    color: var(--lx-text);
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-font-smoothing: antialiased;
+    touch-action: manipulation;
+  }
+}
+
+.pb-safe {
+  padding-bottom: max(0.65rem, env(safe-area-inset-bottom));
+}
+.pt-safe {
+  padding-top: max(0.35rem, env(safe-area-inset-top));
+}
+
+@keyframes tilePop {
+  0% { transform: scale(0.88); opacity: 0.5; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes wrongShake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-3.5px); }
+  50% { transform: translateX(3.5px); }
+  75% { transform: translateX(-2px); }
+}
+
+@keyframes wordGlow {
+  0% { background-color: var(--lx-accent-soft); }
+  100% { background-color: var(--lx-cell-bg); }
+}
+
+@keyframes sheetUp {
+  0% { transform: translateY(16px); opacity: 0; }
+  100% { transform: translateY(0); opacity: 1; }
+}
+
+@keyframes chipFloat {
+  0% { transform: translateY(4px); opacity: 0; }
+  18% { transform: translateY(0); opacity: 1; }
+  82% { transform: translateY(-2px); opacity: 1; }
+  100% { transform: translateY(-8px); opacity: 0; }
+}
+
+@keyframes bouquetIn {
+  0% { transform: scale(0.82); opacity: 0; }
+  65% { transform: scale(1.04); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes candyBanner {
+  0% { transform: translate(-50%, -44%) scale(0.88); opacity: 0; }
+  16% { transform: translate(-50%, -50%) scale(1.03); opacity: 1; }
+  26% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+  80% { transform: translate(-50%, -51%) scale(1); opacity: 1; }
+  100% { transform: translate(-50%, -58%) scale(0.96); opacity: 0; }
+}
+
+@keyframes scorePop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.14); }
+  100% { transform: scale(1); }
+}
+
+.animate-tile-pop { animation: tilePop 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.animate-wrong-shake { animation: wrongShake 0.3s ease-in-out both; }
+.animate-word-glow { animation: wordGlow 0.55s ease-out both; }
+.animate-sheet-up { animation: sheetUp 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.animate-chip-float { animation: chipFloat 1.7s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
+.animate-bouquet-in { animation: bouquetIn 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.animate-candy-banner { animation: candyBanner 1.75s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
+.animate-score-pop { animation: scorePop 0.26s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+/* Tactile physical birchwood letter tiles — clean bevel, zero neon glow */
+.lx-tile {
+  background: linear-gradient(180deg, var(--lx-tile-top) 0%, var(--lx-tile-bottom) 100%);
+  border: 1px solid var(--lx-tile-border);
+  box-shadow: 0 2px 0 var(--lx-tile-shadow);
+  color: var(--lx-tile-text);
+}
+
+.lx-tile-selected {
+  background: linear-gradient(180deg, var(--lx-tile-top) 0%, var(--lx-tile-bottom) 100%);
+  border: 1.5px solid var(--lx-accent);
+  box-shadow: 0 3px 0 var(--lx-tile-shadow);
+  color: var(--lx-tile-text);
+}
+
+.lx-cell-pending {
+  background: linear-gradient(180deg, var(--lx-tile-top) 0%, var(--lx-tile-bottom) 100%);
+  box-shadow: inset 0 0 0 1px var(--lx-tile-border);
+}
