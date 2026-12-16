@@ -3,7 +3,8 @@ import { LANGUAGES, type DictionaryLang } from '../data/dictionaries';
 import { MONTHLY_TROPHIES } from '../data/trophies';
 import { DIFFICULTY_MODES } from '../engine/gameLogic';
 import { playTap } from '../utils/sound';
-import { ACHIEVEMENTS, computePlayerLevel, getPlayerGrade, type PlayerStats, type UserSettings } from '../utils/storage';
+import { ACHIEVEMENTS, computePlayerLevel, getPlayerGrade, type PlayerStats, type UserAccount, type UserSettings } from '../utils/storage';
+import { getStrings } from '../i18n/translations';
 import {
   ArrowGameIcon,
   BookGameIcon,
@@ -23,9 +24,12 @@ export type ProfileSubView = 'menu' | 'rewards' | 'wordbook' | 'achievements' | 
 
 interface ProfileScreenProps {
   initialSubView?: ProfileSubView;
+  account: UserAccount;
   settings: UserSettings;
   stats: PlayerStats;
   onChangeLanguage: (lang: DictionaryLang) => void;
+  onOpenLeaderboard: () => void;
+  onSwitchAccount: () => void;
   onOpenSettings: () => void;
   onOpenRules: () => void;
   onOpenInstall: () => void;
@@ -62,14 +66,18 @@ function ProgressRing({ pct }: { pct: number }) {
 
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   initialSubView = 'menu',
+  account,
   settings,
   stats,
   onChangeLanguage,
+  onOpenLeaderboard,
+  onSwitchAccount,
   onOpenSettings,
   onOpenRules,
   onOpenInstall,
   onOpenSubscription,
 }) => {
+  const t = getStrings(settings.language);
   const [subView, setSubView] = useState<ProfileSubView>(initialSubView);
   const [rewardTab, setRewardTab] = useState<'coupes' | 'medailles'>('coupes');
 
@@ -473,10 +481,32 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   return (
     <div style={{ backgroundColor: 'var(--lx-bg)', color: 'var(--lx-text)' }} className="min-h-dvh pt-safe pb-24">
       <header className="w-full max-w-md mx-auto h-12 px-4 flex items-center justify-center">
-        <h1 className="text-[22px] font-black tracking-tight">Profil</h1>
+        <h1 className="text-[22px] font-black tracking-tight">{t.profile}</h1>
       </header>
 
       <main className="w-full max-w-md mx-auto px-4 pt-2 space-y-4">
+        {/* Account Identity + Sign In / Switch */}
+        <div className="rounded-[20px] p-3.5 flex items-center justify-between gap-3 game-card-3d">
+          <div className="min-w-0">
+            <p className="text-[16px] font-black truncate">
+              {account.username} · {account.country}
+            </p>
+            <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[12px] font-semibold truncate">
+              {account.isGuest ? t.guestMode : account.email || 'Compte synchronisé'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              playTap();
+              onSwitchAccount();
+            }}
+            className="px-3.5 py-2 rounded-[10px] game-btn-cream text-[12.5px] font-black shrink-0 cursor-pointer"
+          >
+            {account.isGuest ? t.signInAccount.split(' / ')[0] : t.signOut}
+          </button>
+        </div>
+
         {/* Player Grade & Coins 3D Card */}
         <div className="rounded-[24px] p-[14px] space-y-3 game-card-3d">
           <div className="flex items-center justify-between gap-3">
@@ -554,8 +584,29 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             type="button"
             onClick={() => {
               playTap();
+              onOpenLeaderboard();
+            }}
+            className="w-full px-4 py-3.5 flex items-center justify-between active:opacity-75 cursor-pointer"
+          >
+            <div className="flex items-center gap-3">
+              <CrownGameIcon className="w-8 h-8 shrink-0" />
+              <div className="text-left">
+                <p className="text-[16px] font-extrabold leading-tight">{t.lbTitle}</p>
+                <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[12.5px]">
+                  {t.worldRank} ({account.country})
+                </p>
+              </div>
+            </div>
+            <ArrowGameIcon dir="right" className="w-5 h-5 shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              playTap();
               setSubView('rewards');
             }}
+            style={{ borderTop: '1.5px solid var(--lx-border)' }}
             className="w-full px-4 py-3.5 flex items-center justify-between active:opacity-75 cursor-pointer"
           >
             <div className="flex items-center gap-3">

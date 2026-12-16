@@ -28,10 +28,121 @@ import {
 
 export type RewardKind = 'hint' | 'shuffle' | 'word' | 'coins';
 
-export type ShopItemId = 'hints_3' | 'shuffles_3' | 'words_2' | 'double_points' | 'strategist_pack';
+export type ShopItemId =
+  | 'hints_3'
+  | 'shuffles_3'
+  | 'words_2'
+  | 'double_points'
+  | 'no_penalty_shield'
+  | 'bonus_radar'
+  | 'strategist_pack'
+  | 'grandmaster_pack';
 
 /* -------------------------------------------------------------------------- */
-/*  0. BOOSTER SHOP MODAL (Spend earned Gold Coins on real Boosters!)         */
+/*  0A. GRAND CELEBRATION UNLOCK MODAL (Grade Up / Achievement / Trophy!)     */
+/* -------------------------------------------------------------------------- */
+
+export interface CelebrationUnlock {
+  kind: 'grade' | 'achievement';
+  title: string;
+  subtitle: string;
+  rewardText?: string;
+  gemColor?: string;
+  gemDark?: string;
+  gemLight?: string;
+  illustration?: string;
+  targetSubView: 'rewards' | 'achievements';
+}
+
+interface CelebrationUnlockModalProps {
+  unlock: CelebrationUnlock;
+  viewRewardsLabel: string;
+  keepPlayingLabel: string;
+  congratsLabel: string;
+  onViewRewards: () => void;
+  onKeepPlaying: () => void;
+}
+
+export const CelebrationUnlockModal: React.FC<CelebrationUnlockModalProps> = ({
+  unlock,
+  viewRewardsLabel,
+  keepPlayingLabel,
+  congratsLabel,
+  onViewRewards,
+  onKeepPlaying,
+}) => {
+  return (
+    <div className="fixed inset-0 z-[70] bg-black/55 flex items-center justify-center p-4">
+      <div
+        style={{
+          backgroundColor: 'var(--lx-surface)',
+          color: 'var(--lx-text)',
+          border: '2px solid var(--lx-gold)',
+        }}
+        className="w-full max-w-sm rounded-[30px] shadow-lg overflow-hidden animate-sheet-up p-[20px] text-center space-y-4"
+      >
+        <div className="w-24 h-24 mx-auto flex items-center justify-center animate-bouquet-in">
+          {unlock.kind === 'grade' ? (
+            <GemRankIcon
+              className="w-24 h-24"
+              color={unlock.gemColor}
+              dark={unlock.gemDark}
+              light={unlock.gemLight}
+            />
+          ) : unlock.illustration ? (
+            <img src={unlock.illustration} alt={unlock.title} className="w-24 h-24 object-contain" />
+          ) : (
+            <StarGameIcon className="w-24 h-24" active />
+          )}
+        </div>
+
+        <div className="space-y-1.5">
+          <p
+            style={{ color: 'var(--lx-gold)' }}
+            className="text-[12.5px] font-black uppercase tracking-widest"
+          >
+            {congratsLabel}
+          </p>
+          <h2 className="text-[26px] font-black tracking-tight leading-tight">{unlock.title}</h2>
+          <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[14.5px] font-semibold">
+            {unlock.subtitle}
+          </p>
+          {unlock.rewardText && (
+            <div className="pt-1">
+              <span
+                style={{ backgroundColor: 'var(--lx-gold-soft)', color: '#78350F' }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-[13.5px] font-black"
+              >
+                <CoinIcon className="w-4.5 h-4.5" />
+                <span>{unlock.rewardText}</span>
+              </span>
+            </div>
+          )}
+        </div>
+
+        <div className="space-y-2.5 pt-2">
+          <button
+            type="button"
+            onClick={onViewRewards}
+            className="w-full py-3.5 rounded-[12px] game-btn-gold font-black text-[15.5px] cursor-pointer"
+          >
+            {viewRewardsLabel}
+          </button>
+          <button
+            type="button"
+            onClick={onKeepPlaying}
+            className="w-full py-3.5 rounded-[12px] game-btn-emerald font-black text-[15.5px] cursor-pointer"
+          >
+            {keepPlayingLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* -------------------------------------------------------------------------- */
+/*  0B. EXPANDED 3-TAB BOOSTER SHOP MODAL (9 items + Coins & Plus!)           */
 /* -------------------------------------------------------------------------- */
 
 interface BoosterShopModalProps {
@@ -41,8 +152,14 @@ interface BoosterShopModalProps {
   freeWordReveals: number;
   doublePointsBoosts: number;
   doublePointsArmed: boolean;
+  noPenaltyShields: number;
+  noPenaltyArmed: boolean;
+  bonusRadarBoosts: number;
+  bonusRadarArmed: boolean;
   onBuyItem: (item: ShopItemId, cost: number) => void;
   onToggleArmDoublePoints: () => void;
+  onToggleArmNoPenalty: () => void;
+  onToggleArmBonusRadar: () => void;
   onWatchAdForCoins: () => void;
   onOpenSubscribe: () => void;
   onClose: () => void;
@@ -55,13 +172,21 @@ export const BoosterShopModal: React.FC<BoosterShopModalProps> = ({
   freeWordReveals,
   doublePointsBoosts,
   doublePointsArmed,
+  noPenaltyShields,
+  noPenaltyArmed,
+  bonusRadarBoosts,
+  bonusRadarArmed,
   onBuyItem,
   onToggleArmDoublePoints,
+  onToggleArmNoPenalty,
+  onToggleArmBonusRadar,
   onWatchAdForCoins,
   onOpenSubscribe,
   onClose,
 }) => {
-  const items: {
+  const [tab, setTab] = useState<'boosters' | 'packs' | 'coins'>('boosters');
+
+  const boosterItems: {
     id: ShopItemId;
     title: string;
     desc: string;
@@ -75,7 +200,7 @@ export const BoosterShopModal: React.FC<BoosterShopModalProps> = ({
       desc: 'Place une lettre exacte sur la grille',
       cost: 45,
       icon: <HintGameIcon className="w-8 h-8" />,
-      stock: `En stock : ${freeHints}`,
+      stock: `Stock : ${freeHints}`,
     },
     {
       id: 'shuffles_3',
@@ -83,15 +208,15 @@ export const BoosterShopModal: React.FC<BoosterShopModalProps> = ({
       desc: 'Renouvelle immédiatement vos 5 tuiles',
       cost: 35,
       icon: <SwapGameIcon className="w-8 h-8" />,
-      stock: `En stock : ${freeShuffles}`,
+      stock: `Stock : ${freeShuffles}`,
     },
     {
       id: 'words_2',
-      title: 'Pack 2 Mots',
-      desc: 'Dévoile un mot complet sur la grille',
+      title: 'Pack 2 Mots Complets',
+      desc: 'Dévoile un mot entier sur la grille',
       cost: 60,
       icon: <WordGameIcon className="w-8 h-8" />,
-      stock: `En stock : ${freeWordReveals}`,
+      stock: `Stock : ${freeWordReveals}`,
     },
     {
       id: 'double_points',
@@ -99,15 +224,49 @@ export const BoosterShopModal: React.FC<BoosterShopModalProps> = ({
       desc: 'Double tous vos points sur 1 partie',
       cost: 50,
       icon: <StarGameIcon className="w-8 h-8" active />,
-      stock: `En stock : ${doublePointsBoosts}`,
+      stock: `Stock : ${doublePointsBoosts}`,
     },
+    {
+      id: 'no_penalty_shield',
+      title: 'Bouclier Zéro Pénalité',
+      desc: 'Protège contre les −1 pt sur 1 partie',
+      cost: 40,
+      icon: <GemRankIcon className="w-8 h-8" color="#3B82F6" dark="#1D4ED8" light="#BFDBFE" />,
+      stock: `Stock : ${noPenaltyShields}`,
+    },
+    {
+      id: 'bonus_radar',
+      title: 'Radar Bonus ★ (+2)',
+      desc: 'Ajoute 2 Cases Bonus ★ (+3) sur la grille',
+      cost: 35,
+      icon: <FlameGameIcon className="w-8 h-8" />,
+      stock: `Stock : ${bonusRadarBoosts}`,
+    },
+  ];
+
+  const packItems: {
+    id: ShopItemId;
+    title: string;
+    desc: string;
+    cost: number;
+    icon: React.ReactNode;
+    badge: string;
+  }[] = [
     {
       id: 'strategist_pack',
       title: 'Coffre Stratège',
-      desc: '3 Indices + 3 Échanges + 2 Mots',
+      desc: '3 Indices + 3 Échanges + 2 Mots + 1 Score ×2',
       cost: 110,
-      icon: <ShopGameIcon className="w-8 h-8" />,
-      stock: 'Meilleure valeur',
+      icon: <ShopGameIcon className="w-9 h-9" />,
+      badge: 'Économisez 40 %',
+    },
+    {
+      id: 'grandmaster_pack',
+      title: 'Coffre Grand Maître',
+      desc: '8 Indices + 6 Échanges + 5 Mots + 2 ×2 + 2 Boucliers',
+      cost: 220,
+      icon: <img src="/illustrations/trophies/trophy-12.png" alt="Grand Maître" className="w-9 h-9 object-contain" />,
+      badge: 'Meilleure offre',
     },
   ];
 
@@ -122,7 +281,7 @@ export const BoosterShopModal: React.FC<BoosterShopModalProps> = ({
         className="w-full max-w-md rounded-t-[30px] sm:rounded-[30px] shadow-lg overflow-hidden animate-sheet-up pb-safe max-h-[90dvh] flex flex-col"
       >
         <div
-          style={{ borderBottom: '1px solid var(--lx-border)' }}
+          style={{ borderBottom: '2px solid var(--lx-border)' }}
           className="px-[18px] py-4 flex items-center justify-between gap-2 shrink-0"
         >
           <div className="flex items-center gap-2.5">
@@ -146,91 +305,176 @@ export const BoosterShopModal: React.FC<BoosterShopModalProps> = ({
           </div>
         </div>
 
+        {/* 3-Tab Shop Navigation */}
+        <div className="px-[18px] pt-3 shrink-0">
+          <div
+            style={{ backgroundColor: 'var(--lx-surface-muted)', border: '2px solid var(--lx-border)' }}
+            className="grid grid-cols-3 p-[4px] gap-1 rounded-[16px]"
+          >
+            {(['boosters', 'packs', 'coins'] as const).map((k) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setTab(k)}
+                className={`py-2 rounded-[12px] text-[13px] font-black transition cursor-pointer ${
+                  tab === k ? 'game-btn-emerald' : 'opacity-70'
+                }`}
+              >
+                {k === 'boosters' ? 'Boosters' : k === 'packs' ? 'Coffres' : 'Pièces & Plus'}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <div className="p-[18px] space-y-3 overflow-y-auto">
-          {/* Arm owned Score x2 booster */}
-          {doublePointsBoosts > 0 && (
-            <button
-              type="button"
-              onClick={onToggleArmDoublePoints}
-              className={`w-full p-3 rounded-[14px] flex items-center justify-between gap-3 cursor-pointer ${
-                doublePointsArmed ? 'game-btn-gold' : 'game-btn-cream'
-              }`}
-            >
-              <div className="flex items-center gap-2.5 text-left">
-                <StarGameIcon className="w-7 h-7 shrink-0" active />
-                <div>
-                  <p className="text-[14px] font-extrabold leading-tight">
-                    {doublePointsArmed ? 'Booster ×2 armé !' : 'Activer un Booster Score ×2'}
-                  </p>
-                  <p className="text-[11.5px] opacity-80">
-                    {doublePointsBoosts} disponible{doublePointsBoosts > 1 ? 's' : ''}
-                  </p>
-                </div>
-              </div>
-              {doublePointsArmed && <CheckGameIcon className="w-6 h-6 shrink-0" />}
-            </button>
+          {/* Quick-equip bar for owned match boosters */}
+          {tab === 'boosters' && (doublePointsBoosts > 0 || noPenaltyShields > 0 || bonusRadarBoosts > 0) && (
+            <div className="grid grid-cols-3 gap-2">
+              {doublePointsBoosts > 0 && (
+                <button
+                  type="button"
+                  onClick={onToggleArmDoublePoints}
+                  className={`p-2 rounded-[12px] text-center text-[11px] font-black cursor-pointer ${
+                    doublePointsArmed ? 'game-btn-gold' : 'game-btn-cream'
+                  }`}
+                >
+                  <div>Score ×2 ({doublePointsBoosts})</div>
+                  <div className="text-[10px] opacity-80">{doublePointsArmed ? 'Armé ✓' : 'Activer'}</div>
+                </button>
+              )}
+              {noPenaltyShields > 0 && (
+                <button
+                  type="button"
+                  onClick={onToggleArmNoPenalty}
+                  className={`p-2 rounded-[12px] text-center text-[11px] font-black cursor-pointer ${
+                    noPenaltyArmed ? 'game-btn-gold' : 'game-btn-cream'
+                  }`}
+                >
+                  <div>Bouclier ({noPenaltyShields})</div>
+                  <div className="text-[10px] opacity-80">{noPenaltyArmed ? 'Armé ✓' : 'Activer'}</div>
+                </button>
+              )}
+              {bonusRadarBoosts > 0 && (
+                <button
+                  type="button"
+                  onClick={onToggleArmBonusRadar}
+                  className={`p-2 rounded-[12px] text-center text-[11px] font-black cursor-pointer ${
+                    bonusRadarArmed ? 'game-btn-gold' : 'game-btn-cream'
+                  }`}
+                >
+                  <div>Radar ★ ({bonusRadarBoosts})</div>
+                  <div className="text-[10px] opacity-80">{bonusRadarArmed ? 'Armé ✓' : 'Activer'}</div>
+                </button>
+              )}
+            </div>
           )}
 
-          {/* Earn Free Coins via Ad */}
-          <button
-            type="button"
-            onClick={onWatchAdForCoins}
-            className="w-full py-3 px-4 rounded-[12px] game-btn-emerald flex items-center justify-between cursor-pointer"
-          >
-            <span className="flex items-center gap-2 text-[14.5px] font-extrabold">
-              <Play className="w-4 h-4 fill-current" />
-              <span>Gagner +25 pièces (Pub 5 s)</span>
-            </span>
-            <CoinIcon className="w-6 h-6" />
-          </button>
-
-          {/* Booster Catalog */}
-          <div className="space-y-2.5">
-            {items.map((item) => {
-              const canAfford = coins >= item.cost;
-              return (
-                <div
-                  key={item.id}
-                  style={{ backgroundColor: 'var(--lx-bg)', border: '1.5px solid var(--lx-border)' }}
-                  className="rounded-[14px] p-3 flex items-center justify-between gap-3"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="shrink-0">{item.icon}</div>
-                    <div className="min-w-0">
-                      <p className="text-[15px] font-extrabold leading-tight truncate">{item.title}</p>
-                      <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[12px] leading-snug">
-                        {item.desc}
-                      </p>
-                      <p style={{ color: 'var(--lx-accent)' }} className="text-[11px] font-bold mt-0.5">
-                        {item.stock}
-                      </p>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={!canAfford}
-                    onClick={() => onBuyItem(item.id, item.cost)}
-                    className={`px-3.5 py-2 rounded-[10px] text-[13.5px] font-black flex items-center gap-1 shrink-0 cursor-pointer ${
-                      canAfford ? 'game-btn-gold' : 'opacity-45 bg-slate-300 text-slate-600 cursor-not-allowed'
-                    }`}
+          {tab === 'boosters' && (
+            <div className="space-y-2.5">
+              {boosterItems.map((item) => {
+                const canAfford = coins >= item.cost;
+                return (
+                  <div
+                    key={item.id}
+                    style={{ backgroundColor: 'var(--lx-bg)', border: '1.5px solid var(--lx-border)' }}
+                    className="rounded-[14px] p-3 flex items-center justify-between gap-3"
                   >
-                    <CoinIcon className="w-4 h-4" />
-                    <span>{item.cost}</span>
-                  </button>
-                </div>
-              );
-            })}
-          </div>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="shrink-0">{item.icon}</div>
+                      <div className="min-w-0">
+                        <p className="text-[15px] font-extrabold leading-tight truncate">{item.title}</p>
+                        <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[12px] leading-snug">
+                          {item.desc}
+                        </p>
+                        <p style={{ color: 'var(--lx-accent)' }} className="text-[11px] font-bold mt-0.5">
+                          {item.stock}
+                        </p>
+                      </div>
+                    </div>
 
-          <button
-            type="button"
-            onClick={onOpenSubscribe}
-            className="w-full py-3 rounded-[12px] game-btn-cream text-[14px] font-extrabold flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <Crown style={{ color: 'var(--lx-gold)' }} className="w-4.5 h-4.5" />
-            <span>Tout débloquer en illimité (Plus)</span>
-          </button>
+                    <button
+                      type="button"
+                      disabled={!canAfford}
+                      onClick={() => onBuyItem(item.id, item.cost)}
+                      className={`px-3.5 py-2 rounded-[10px] text-[13.5px] font-black flex items-center gap-1 shrink-0 cursor-pointer ${
+                        canAfford ? 'game-btn-gold' : 'opacity-45 bg-slate-300 text-slate-600 cursor-not-allowed'
+                      }`}
+                    >
+                      <CoinIcon className="w-4 h-4" />
+                      <span>{item.cost}</span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {tab === 'packs' && (
+            <div className="space-y-3">
+              {packItems.map((pack) => {
+                const canAfford = coins >= pack.cost;
+                return (
+                  <div
+                    key={pack.id}
+                    style={{ backgroundColor: 'var(--lx-bg)', border: '2px solid var(--lx-border)' }}
+                    className="rounded-[16px] p-4 space-y-3"
+                  >
+                    <div className="flex items-center gap-3">
+                      {pack.icon}
+                      <div className="min-w-0 flex-1">
+                        <span
+                          style={{ backgroundColor: 'var(--lx-gold-soft)', color: 'var(--lx-gold)' }}
+                          className="inline-block px-2 py-0.5 rounded-[6px] text-[10.5px] font-black mb-0.5"
+                        >
+                          {pack.badge}
+                        </span>
+                        <p className="text-[17px] font-black leading-tight">{pack.title}</p>
+                        <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[12.5px] mt-0.5">
+                          {pack.desc}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={!canAfford}
+                      onClick={() => onBuyItem(pack.id, pack.cost)}
+                      className={`w-full py-3 rounded-[12px] text-[15px] font-black flex items-center justify-center gap-1.5 cursor-pointer ${
+                        canAfford ? 'game-btn-gold' : 'opacity-45 bg-slate-300 text-slate-600 cursor-not-allowed'
+                      }`}
+                    >
+                      <CoinIcon className="w-5 h-5" />
+                      <span>Débloquer pour {pack.cost} pièces</span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {tab === 'coins' && (
+            <div className="space-y-3">
+              <button
+                type="button"
+                onClick={onWatchAdForCoins}
+                className="w-full py-4 px-4 rounded-[14px] game-btn-emerald flex items-center justify-between cursor-pointer"
+              >
+                <span className="flex items-center gap-2 text-[15px] font-black">
+                  <Play className="w-4.5 h-4.5 fill-current" />
+                  <span>Gagner +30 pièces (Pub 5 s)</span>
+                </span>
+                <CoinIcon className="w-7 h-7" />
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenSubscribe}
+                className="w-full py-4 px-4 rounded-[14px] game-btn-gold text-[15px] font-black flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Crown className="w-5 h-5" />
+                <span>Passer à Master CrossWord Plus (∞)</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>

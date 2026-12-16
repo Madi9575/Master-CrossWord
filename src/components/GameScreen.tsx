@@ -36,6 +36,7 @@ import {
   stopAllSounds,
 } from '../utils/sound';
 import { deleteGameSave, loadGameSave, saveGameState, type UserSettings } from '../utils/storage';
+import { getStrings } from '../i18n/translations';
 import { CrosswordBoard } from './CrosswordBoard';
 import {
   ArrowGameIcon,
@@ -60,6 +61,8 @@ interface GameScreenProps {
   consecutiveWins: number;
   totalXpBefore: number;
   doublePointsActive: boolean;
+  noPenaltyActive: boolean;
+  extraBonusCells: number;
   settings: UserSettings;
   onConsumeHint: () => void;
   onConsumeShuffle: () => void;
@@ -146,6 +149,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   consecutiveWins,
   totalXpBefore,
   doublePointsActive,
+  noPenaltyActive,
+  extraBonusCells,
   settings,
   onConsumeHint,
   onConsumeShuffle,
@@ -157,6 +162,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   onNextPuzzle,
   onBackHome,
 }) => {
+  const t = getStrings(settings.language);
   const board = useMemo(() => buildBoardModel(puzzle), [puzzle]);
   const diffConfig = DIFFICULTY_MODES[difficultyMode];
   const saveKey = `${puzzle.id}_${mode}_${difficultyMode}_${settings.language}`;
@@ -170,7 +176,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         playerStreak: saved.playerStreak ?? 0,
       };
     }
-    return createNewGame(board, mode, difficultyMode, isDaily);
+    return createNewGame(board, mode, difficultyMode, isDaily, extraBonusCells);
   });
 
   const [bestMatchStreak, setBestMatchStreak] = useState(0);
@@ -1086,7 +1092,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       game.playerRack.length,
       game.bonusCellKeys,
       game.playerStreak,
-      doublePointsActive
+      doublePointsActive,
+      noPenaltyActive
     );
 
     setHintCellKey(null);
@@ -1118,7 +1125,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       });
     }
     for (const w of evalRes.wrong) {
-      playerOrbs.push({ cellKey: w.cellKey, label: '−1', isPenalty: true });
+      if (!noPenaltyActive) {
+        playerOrbs.push({ cellKey: w.cellKey, label: '−1', isPenalty: true });
+      }
     }
     launchPointOrbs(playerOrbs, 'player');
 
@@ -1190,20 +1199,20 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             colors: ['#F59E0B', '#1D6F5A', '#45B08E', '#F97316', '#EC4899'],
           });
           const titles: Record<number, string> = {
-            2: 'Superbe',
-            3: 'Brillant',
-            4: 'Magistral',
-            5: 'Exceptionnel',
+            2: t.superb,
+            3: t.brilliant,
+            4: t.masterful,
+            5: t.exceptional,
           };
           showCandyBanner({
             word: titles[comboRank],
-            subtitle: 'Continuez sur cette lancée',
+            subtitle: t.keepGoing,
             tier: comboRank as 2 | 3 | 4 | 5,
           });
         } else {
           playWordComplete();
           showCandyBanner({
-            word: 'Bien joué',
+            word: t.goodJob,
             subtitle: `+${evalRes.breakdown.totalPoints} pts`,
             tier: 1,
           });
@@ -1323,6 +1332,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             {doublePointsActive && (
               <span className="px-2 py-0.5 rounded-full game-btn-gold text-[10.5px] font-black">
                 ×2
+              </span>
+            )}
+            {noPenaltyActive && (
+              <span className="px-2 py-0.5 rounded-full game-btn-emerald text-[10px] font-black">
+                🛡
               </span>
             )}
           </div>
@@ -1636,7 +1650,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 <RecallGameIcon className="w-7 h-7" />
               </span>
               <span style={{ color: 'var(--lx-text-secondary)' }} className="text-[11px] font-extrabold leading-none">
-                Rappel
+                {t.recall}
               </span>
             </button>
           ) : (
@@ -1645,14 +1659,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               disabled={!isPlayerTurn}
               onClick={handleShuffleButton}
               className="flex flex-col items-center gap-1 disabled:opacity-45 cursor-pointer transition"
-              aria-label="Échanger"
+              aria-label={t.exchange}
             >
               <span className="relative w-12 h-12 rounded-full game-btn-circle flex items-center justify-center">
                 <SwapGameIcon className="w-7 h-7" />
                 {renderBoosterBadge(settings.freeShuffles)}
               </span>
               <span style={{ color: 'var(--lx-text-secondary)' }} className="text-[11px] font-extrabold leading-none">
-                Échanger
+                {t.exchange}
               </span>
             </button>
           )}
@@ -1681,10 +1695,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               {aiThinking
                 ? `${diffConfig.aiName}…`
                 : pendingCount > 0
-                  ? 'Valider'
+                  ? t.submit
                   : mode === 'duel'
-                    ? 'Passer'
-                    : 'Valider'}
+                    ? t.pass
+                    : t.submit}
             </span>
           </button>
 
@@ -1694,14 +1708,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               disabled={!isPlayerTurn}
               onClick={handleWordRevealButton}
               className="flex flex-col items-center gap-1 disabled:opacity-45 cursor-pointer transition"
-              aria-label="Révéler un mot"
+              aria-label={t.wordBtn}
             >
               <span className="relative w-12 h-12 rounded-full game-btn-circle flex items-center justify-center">
                 <WordGameIcon className="w-7 h-7" />
                 {renderBoosterBadge(settings.freeWordReveals)}
               </span>
               <span style={{ color: 'var(--lx-text-secondary)' }} className="text-[11px] font-extrabold leading-none">
-                Mot
+                {t.wordBtn}
               </span>
             </button>
 
@@ -1710,14 +1724,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               disabled={!isPlayerTurn}
               onClick={handleHintButton}
               className="flex flex-col items-center gap-1 disabled:opacity-45 cursor-pointer transition"
-              aria-label="Indice"
+              aria-label={t.hint}
             >
               <span className="relative w-12 h-12 rounded-full game-btn-circle flex items-center justify-center">
                 <HintGameIcon className="w-7 h-7" />
                 {renderBoosterBadge(settings.freeHints)}
               </span>
               <span style={{ color: 'var(--lx-text-secondary)' }} className="text-[11px] font-extrabold leading-none">
-                Indice
+                {t.hint}
               </span>
             </button>
           </div>

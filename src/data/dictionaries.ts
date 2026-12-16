@@ -1,6 +1,6 @@
 import { EXTRA_FR_WORDS } from './extraFrenchWords';
 import { WORD_ILLUSTRATIONS } from './illustrationMap';
-import { LARGE_DICTIONARY_RAW } from './largeDictionaries';
+import { EXTRA_DEFINED_WORDS } from './richCluesMultiLang';
 
 export type DictionaryLang = 'fr' | 'en' | 'es' | 'it' | 'de';
 
@@ -28,15 +28,6 @@ export interface DictEntry {
 // Compact tuple format [word, clue, optional illustration filename]
 type RawTuple = [string, string, string?];
 
-function makeFillClue(accented: string): string {
-  const len = accented.length;
-  if (len <= 3) return `${accented[0]}_${accented[2]}`;
-  if (len === 4) return `${accented[0]}__${accented[3]}`;
-  if (len === 5) return `${accented.slice(0, 2)}__${accented[4]}`;
-  if (len === 6) return `${accented.slice(0, 2)}__${accented.slice(4)}`;
-  return `${accented.slice(0, 2)}_${accented[3]}_${accented.slice(5)}`;
-}
-
 function hydrate(list: RawTuple[], lang: DictionaryLang, extras?: [string, string, string][]): DictEntry[] {
   const seen = new Set<string>();
   const out: DictEntry[] = [];
@@ -59,20 +50,12 @@ function hydrate(list: RawTuple[], lang: DictionaryLang, extras?: [string, strin
       out.push({ w: clean, c, img: fullImgPath || undefined });
     }
   }
-  // Merge massive downloaded frequency dictionary (2,200+ words/lang) so words NEVER repeat across sessions!
-  const rawLarge = LARGE_DICTIONARY_RAW[lang];
-  if (rawLarge) {
-    for (const token of rawLarge.split(' ')) {
-      if (!token) continue;
-      const [plain, acc] = token.includes(':') ? token.split(':') : [token, token];
-      if (plain.length < 3 || plain.length > 8 || seen.has(plain)) continue;
-      seen.add(plain);
-      out.push({
-        w: plain,
-        c: makeFillClue(acc),
-        img: autoMap[plain],
-      });
-    }
+  // Merge hundreds of REAL defined words (synonyms, definitions, associations — ZERO blind underscore riddles!)
+  for (const [w, c] of EXTRA_DEFINED_WORDS[lang] ?? []) {
+    const clean = w.toUpperCase().replace(/[^A-Z]/g, '');
+    if (clean.length < 3 || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push({ w: clean, c, img: autoMap[clean] });
   }
   return out;
 }

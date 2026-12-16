@@ -3,6 +3,7 @@ import { Check, Globe, SlidersHorizontal } from 'lucide-react';
 import { LANGUAGES } from '../data/dictionaries';
 import { getTrophyForMonth } from '../data/trophies';
 import { DIFFICULTY_MODES, type SavedGameState } from '../engine/gameLogic';
+import { getStrings } from '../i18n/translations';
 import { playTap } from '../utils/sound';
 import {
   computeDailyStreak,
@@ -10,11 +11,13 @@ import {
   getPlayerGrade,
   getTodayKey,
   type PlayerStats,
+  type UserAccount,
   type UserSettings,
 } from '../utils/storage';
 import {
   BookGameIcon,
   CoinIcon,
+  CrownGameIcon,
   FlameGameIcon,
   GemRankIcon,
   PlayGameIcon,
@@ -23,26 +26,31 @@ import {
 } from './GameIcons';
 
 interface HomeScreenProps {
+  account: UserAccount;
   settings: UserSettings;
   stats: PlayerStats;
   saves: Record<string, SavedGameState>;
   onOpenSettings: () => void;
   onOpenShop: () => void;
+  onOpenLeaderboard: () => void;
   onOpenWordbook: () => void;
   onPlayCampaignLevel: (levelNumber: number) => void;
   onPlayTodayDaily: () => void;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
+  account,
   settings,
   stats,
   saves,
   onOpenSettings,
   onOpenShop,
+  onOpenLeaderboard,
   onOpenWordbook,
   onPlayCampaignLevel,
   onPlayTodayDaily,
 }) => {
+  const t = getStrings(settings.language);
   const diffConfig = DIFFICULTY_MODES[settings.difficultyMode];
   const langMeta = LANGUAGES.find((l) => l.code === settings.language) ?? LANGUAGES[0];
   const todayKey = getTodayKey();
@@ -50,6 +58,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const todayDone = stats.dailyCompletedDates.includes(todayKey);
   const dailyStreak = computeDailyStreak(stats.dailyCompletedDates);
   const gradeInfo = getPlayerGrade(stats.totalXp);
+  const localizedGradeTitle = t.grades[gradeInfo.grade.rank - 1] ?? gradeInfo.grade.title;
   const monthTrophy = getTrophyForMonth(new Date().getMonth());
 
   const currentLevel = Math.max(1, stats.campaignLevel);
@@ -90,9 +99,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 />
                 <span
                   style={{ color: 'var(--lx-accent)' }}
-                  className="text-[12.5px] font-bold leading-tight whitespace-nowrap"
+                  className="text-[12.5px] font-bold leading-tight whitespace-nowrap truncate"
                 >
-                  {gradeInfo.grade.title}
+                  {localizedGradeTitle} · {account.username}
                 </span>
               </div>
             </div>
@@ -137,10 +146,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 style={{ color: 'var(--lx-text-muted)' }}
                 className="text-[12px] font-bold uppercase tracking-wider"
               >
-                Chapitre {chapterNumber}
+                {t.chapter} {chapterNumber}
               </p>
               <h2 className="text-[28px] font-black tracking-tight leading-tight mt-0.5">
-                Casse-tête {currentLevel}
+                {t.puzzle} {currentLevel}
               </h2>
               <button
                 type="button"
@@ -217,13 +226,33 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </div>
           </div>
 
-          {/* Active ×2 Booster Indicator */}
-          {settings.doublePointsArmed && (
-            <div
-              style={{ backgroundColor: 'var(--lx-gold-soft)', color: 'var(--lx-gold)' }}
-              className="rounded-[12px] px-3 py-2 text-[13px] font-bold text-center"
-            >
-              Booster Score ×2 activé pour cette partie !
+          {/* Active Match Boosters Indicators */}
+          {(settings.doublePointsArmed || settings.noPenaltyArmed || settings.bonusRadarArmed) && (
+            <div className="space-y-1">
+              {settings.doublePointsArmed && (
+                <div
+                  style={{ backgroundColor: 'var(--lx-gold-soft)', color: 'var(--lx-gold)' }}
+                  className="rounded-[12px] px-3 py-1.5 text-[12.5px] font-extrabold text-center"
+                >
+                  {t.doubleArmed}
+                </div>
+              )}
+              {settings.noPenaltyArmed && (
+                <div
+                  style={{ backgroundColor: 'var(--lx-accent-soft)', color: 'var(--lx-accent)' }}
+                  className="rounded-[12px] px-3 py-1.5 text-[12.5px] font-extrabold text-center"
+                >
+                  {t.shieldArmed}
+                </div>
+              )}
+              {settings.bonusRadarArmed && (
+                <div
+                  style={{ backgroundColor: 'var(--lx-gold-soft)', color: 'var(--lx-gold)' }}
+                  className="rounded-[12px] px-3 py-1.5 text-[12.5px] font-extrabold text-center"
+                >
+                  {t.radarArmed}
+                </div>
+              )}
             </div>
           )}
 
@@ -237,7 +266,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             className="w-full h-14 rounded-[12px] game-btn-emerald font-black text-[18px] tracking-tight flex items-center justify-center gap-2.5 cursor-pointer"
           >
             <PlayGameIcon className="w-5 h-5" />
-            <span>{hasSavedCurrent ? 'Continuer' : 'Jouer'}</span>
+            <span>{hasSavedCurrent ? t.continue : t.play}</span>
           </button>
         </section>
 
@@ -259,14 +288,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 style={{ color: 'var(--lx-accent)' }}
                 className="text-[11.5px] font-extrabold uppercase tracking-wide whitespace-nowrap truncate leading-tight"
               >
-                Défi du jour · {todayShort}
+                {t.dailyChallenge} · {todayShort}
               </p>
               <p className="text-[16px] font-extrabold truncate leading-tight">{monthTrophy.title}</p>
               <p
                 style={{ color: 'var(--lx-text-muted)' }}
                 className="text-[12.5px] font-medium truncate leading-tight"
               >
-                {todayDone ? 'Défi validé (+50 pièces)' : 'Récompense : +50 pièces'}
+                {todayDone ? t.dailyDone : t.dailyReward}
               </p>
             </div>
           </div>
@@ -281,35 +310,34 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               todayDone ? 'game-btn-cream' : 'game-btn-gold'
             }`}
           >
-            {todayDone ? 'Rejouer' : 'Jouer'}
+            {todayDone ? t.replay : t.play}
           </button>
         </section>
 
-        {/* Bottom Action Row: Booster Shop + Grade & Carnet (Concentric 22px - 12px = 10px) */}
-        <section className="grid grid-cols-2 gap-3">
+        {/* Bottom 3D Action Row: Shop + Global Leaderboard + Wordbook */}
+        <section className="grid grid-cols-3 gap-2.5">
           <button
             type="button"
             onClick={() => {
               playTap();
               onOpenShop();
             }}
-            className="rounded-[22px] p-[12px] text-left active:translate-y-[2px] transition cursor-pointer flex flex-col justify-between gap-2 game-card-3d"
+            className="rounded-[20px] p-[11px] text-center active:translate-y-[2px] transition cursor-pointer flex flex-col items-center justify-between gap-1.5 game-card-3d"
           >
-            <div className="flex items-center justify-between">
-              <ShopGameIcon className="w-8 h-8" />
-              <span
-                style={{ backgroundColor: 'var(--lx-gold-soft)', color: 'var(--lx-gold)' }}
-                className="px-2 py-0.5 rounded-[8px] text-[12px] font-extrabold"
-              >
-                Boosters
-              </span>
-            </div>
-            <div>
-              <p className="text-[15px] font-extrabold leading-tight">Boutique</p>
-              <p style={{ color: 'var(--lx-text-muted)' }} className="text-[12px] leading-snug mt-0.5">
-                Indices, Mots & ×2
-              </p>
-            </div>
+            <ShopGameIcon className="w-8 h-8" />
+            <p className="text-[13px] font-extrabold leading-tight truncate w-full">{t.shop}</p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              playTap();
+              onOpenLeaderboard();
+            }}
+            className="rounded-[20px] p-[11px] text-center active:translate-y-[2px] transition cursor-pointer flex flex-col items-center justify-between gap-1.5 game-card-3d"
+          >
+            <CrownGameIcon className="w-8 h-8" />
+            <p className="text-[13px] font-extrabold leading-tight truncate w-full">{t.leaderboard}</p>
           </button>
 
           <button
@@ -318,18 +346,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               playTap();
               onOpenWordbook();
             }}
-            className="rounded-[22px] p-[12px] text-left active:translate-y-[2px] transition cursor-pointer flex flex-col justify-between gap-2 game-card-3d"
+            className="rounded-[20px] p-[11px] text-center active:translate-y-[2px] transition cursor-pointer flex flex-col items-center justify-between gap-1.5 game-card-3d"
           >
-            <div className="flex items-center justify-between">
-              <BookGameIcon className="w-8 h-8" />
-              <span className="text-[20px] font-black tabular-nums">{stats.learnedWords.length}</span>
-            </div>
-            <div>
-              <p className="text-[15px] font-extrabold leading-tight">Carnet de mots</p>
-              <p style={{ color: 'var(--lx-text-muted)' }} className="text-[12px] leading-snug mt-0.5">
-                Grade {gradeInfo.grade.rank}/8 · {gradeInfo.progressPct}%
-              </p>
-            </div>
+            <BookGameIcon className="w-8 h-8" />
+            <p className="text-[13px] font-extrabold leading-tight truncate w-full">
+              {t.wordbook} ({stats.learnedWords.length})
+            </p>
           </button>
         </section>
       </div>

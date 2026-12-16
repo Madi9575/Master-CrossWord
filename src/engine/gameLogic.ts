@@ -299,7 +299,8 @@ export function createNewGame(
   board: BoardModel,
   mode: GameMode,
   difficultyMode: DifficultyModeId,
-  isDaily = false
+  isDaily = false,
+  extraBonusCells = 0
 ): SavedGameState {
   const cfg = DIFFICULTY_MODES[difficultyMode];
   const lockedCells: Record<string, LockedCell> = {};
@@ -328,16 +329,17 @@ export function createNewGame(
   // Build tile pool from strictly all REMAINING unplaced cells -> exact multiset invariant!
   const remainingCells = board.letterCells.filter((c) => !lockedCells[c.key]);
 
-  // Designate 2 strategic unplaced intersection cells as golden ★ Bonus cells (+3 pts)!
+  // Designate 2 strategic unplaced intersection cells (or 4 when Radar Bonus ★ booster is armed!)
+  const bonusTargetCount = 2 + Math.max(0, extraBonusCells);
   const bonusCandidates = shuffleArray(remainingCells).sort(
     (a, b) => b.wordIds.length - a.wordIds.length
   );
   const bonusCellKeys: string[] = [];
   for (const c of bonusCandidates) {
-    if (bonusCellKeys.length >= 2) break;
+    if (bonusCellKeys.length >= bonusTargetCount) break;
     const farEnough = bonusCellKeys.every((bk) => {
       const [br, bc] = bk.split(',').map(Number);
-      return Math.abs(br - c.row) + Math.abs(bc - c.col) >= 3;
+      return Math.abs(br - c.row) + Math.abs(bc - c.col) >= 2;
     });
     if (farEnough) bonusCellKeys.push(c.key);
   }
@@ -421,7 +423,8 @@ export function evaluatePlacements(
   rackSizeAtStartOfTurn: number,
   bonusCellKeys: string[] = [],
   currentStreak = 0,
-  doublePointsBoost = false
+  doublePointsBoost = false,
+  noPenaltyShield = false
 ): {
   correct: PlacementEntry[];
   wrong: PlacementEntry[];
@@ -465,7 +468,7 @@ export function evaluatePlacements(
   }
 
   const letterPoints = correct.length;
-  const wrongPenalty = wrong.length; // -1 pt per missed letter!
+  const wrongPenalty = owner === 'player' && noPenaltyShield ? 0 : wrong.length; // Shield protects from -1 pt penalty!
   const bonusCellPoints = correct.filter((c) => bonusSet.has(c.cellKey)).length * 3;
   const effectiveStreak = owner === 'player' && wrong.length === 0 && correct.length > 0 ? currentStreak + 1 : 0;
   const streakMultiplier = owner === 'player' ? getStreakMultiplier(effectiveStreak) : 1;

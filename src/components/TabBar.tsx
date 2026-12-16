@@ -1,23 +1,27 @@
 import React from 'react';
+import type { DictionaryLang } from '../data/dictionaries';
+import { getStrings } from '../i18n/translations';
 import { playTap } from '../utils/sound';
 import { CalendarTabGameIcon, PlayTabGameIcon, UserGameIcon } from './GameIcons';
 
 export type MainTab = 'home' | 'daily' | 'profile';
 
 interface TabBarProps {
+  lang: DictionaryLang;
   activeTab: MainTab;
   onSelectTab: (tab: MainTab) => void;
 }
 
-export const TabBar: React.FC<TabBarProps> = ({ activeTab, onSelectTab }) => {
+export const TabBar: React.FC<TabBarProps> = ({ lang, activeTab, onSelectTab }) => {
+  const t = getStrings(lang);
   const items: {
     id: MainTab;
     label: string;
     renderIcon: (active: boolean) => React.ReactNode;
   }[] = [
-    { id: 'home', label: 'Jouer', renderIcon: (a) => <PlayTabGameIcon className="w-7 h-7" active={a} /> },
-    { id: 'daily', label: 'Quotidien', renderIcon: (a) => <CalendarTabGameIcon className="w-7 h-7" active={a} /> },
-    { id: 'profile', label: 'Profil', renderIcon: (a) => <UserGameIcon className="w-7 h-7" active={a} /> },
+    { id: 'home', label: t.tabPlay, renderIcon: (a) => <PlayTabGameIcon className="w-7 h-7" active={a} /> },
+    { id: 'daily', label: t.tabDaily, renderIcon: (a) => <CalendarTabGameIcon className="w-7 h-7" active={a} /> },
+    { id: 'profile', label: t.tabProfile, renderIcon: (a) => <UserGameIcon className="w-7 h-7" active={a} /> },
   ];
 
   return (

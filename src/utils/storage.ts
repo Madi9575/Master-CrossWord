@@ -1,9 +1,65 @@
 import type { DictionaryLang } from '../data/dictionaries';
 import type { DifficultyModeId, GameMode, SavedGameState } from '../engine/gameLogic';
 
-const SAVES_KEY = 'mcw_saves_v7';
-const STATS_KEY = 'lexia_stats_v1';
-const SETTINGS_KEY = 'lexia_settings_v1';
+const SAVES_KEY_PREFIX = 'mcw_saves_v8';
+const STATS_KEY_PREFIX = 'mcw_stats_v8';
+const SETTINGS_KEY_PREFIX = 'mcw_settings_v8';
+const ACCOUNT_KEY = 'mcw_active_account_v1';
+const ONBOARDED_KEY = 'mcw_onboarded_v1';
+
+export interface UserAccount {
+  id: string;
+  username: string;
+  email?: string;
+  country: string;
+  isGuest: boolean;
+  createdAt: number;
+}
+
+export function hasCompletedOnboarding(): boolean {
+  try {
+    return localStorage.getItem(ONBOARDED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function markOnboardingComplete() {
+  try {
+    localStorage.setItem(ONBOARDED_KEY, '1');
+  } catch {
+    // ignore
+  }
+}
+
+export function loadActiveAccount(): UserAccount {
+  try {
+    const raw = localStorage.getItem(ACCOUNT_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch {
+    // ignore
+  }
+  return {
+    id: 'guest',
+    username: 'Guest',
+    country: 'FR',
+    isGuest: true,
+    createdAt: Date.now(),
+  };
+}
+
+export function saveActiveAccount(account: UserAccount) {
+  try {
+    localStorage.setItem(ACCOUNT_KEY, JSON.stringify(account));
+  } catch {
+    // ignore
+  }
+}
+
+function acctKey(prefix: string, accountId?: string): string {
+  const id = accountId ?? loadActiveAccount().id;
+  return `${prefix}_${id}`;
+}
 
 export type SubscriptionPlan = 'monthly' | 'annual';
 export type AppTheme = 'ivoire' | 'brume' | 'nuit';
@@ -80,6 +136,10 @@ export interface UserSettings {
   freeWordReveals: number;
   doublePointsBoosts: number;
   doublePointsArmed: boolean;
+  noPenaltyShields: number;
+  noPenaltyArmed: boolean;
+  bonusRadarBoosts: number;
+  bonusRadarArmed: boolean;
 }
 
 export interface PuzzleRecord {
@@ -125,6 +185,10 @@ const DEFAULT_SETTINGS: UserSettings = {
   freeWordReveals: 2,
   doublePointsBoosts: 1,
   doublePointsArmed: false,
+  noPenaltyShields: 1,
+  noPenaltyArmed: false,
+  bonusRadarBoosts: 1,
+  bonusRadarArmed: false,
 };
 
 const DEFAULT_STATS: PlayerStats = {
@@ -148,32 +212,32 @@ const DEFAULT_STATS: PlayerStats = {
   records: {},
 };
 
-export function loadSettings(): UserSettings {
+export function loadSettings(accountId?: string): UserSettings {
   try {
-    const raw = localStorage.getItem(SETTINGS_KEY);
-    if (!raw) return DEFAULT_SETTINGS;
+    const raw = localStorage.getItem(acctKey(SETTINGS_KEY_PREFIX, accountId));
+    if (!raw) return { ...DEFAULT_SETTINGS };
     return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
   } catch {
-    return DEFAULT_SETTINGS;
+    return { ...DEFAULT_SETTINGS };
   }
 }
 
-export function saveSettings(settings: UserSettings) {
+export function saveSettings(settings: UserSettings, accountId?: string) {
   try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    localStorage.setItem(acctKey(SETTINGS_KEY_PREFIX, accountId), JSON.stringify(settings));
   } catch {
     // ignore
   }
 }
 
-export function loadStats(): PlayerStats {
+export function loadStats(accountId?: string): PlayerStats {
   try {
-    const raw = localStorage.getItem(STATS_KEY);
+    const raw = localStorage.getItem(acctKey(STATS_KEY_PREFIX, accountId));
     const parsed: PlayerStats = raw ? { ...DEFAULT_STATS, ...JSON.parse(raw) } : { ...DEFAULT_STATS };
     const today = getTodayKey();
     if (!parsed.loginDays.includes(today)) {
       parsed.loginDays = [...parsed.loginDays, today];
-      saveStats(parsed);
+      saveStats(parsed, accountId);
     }
     return parsed;
   } catch {
@@ -181,17 +245,17 @@ export function loadStats(): PlayerStats {
   }
 }
 
-export function saveStats(stats: PlayerStats) {
+export function saveStats(stats: PlayerStats, accountId?: string) {
   try {
-    localStorage.setItem(STATS_KEY, JSON.stringify(stats));
+    localStorage.setItem(acctKey(STATS_KEY_PREFIX, accountId), JSON.stringify(stats));
   } catch {
     // ignore
   }
 }
 
-export function loadAllSaves(): Record<string, SavedGameState> {
+export function loadAllSaves(accountId?: string): Record<string, SavedGameState> {
   try {
-    const raw = localStorage.getItem(SAVES_KEY);
+    const raw = localStorage.getItem(acctKey(SAVES_KEY_PREFIX, accountId));
     if (!raw) return {};
     return JSON.parse(raw);
   } catch {
@@ -199,26 +263,26 @@ export function loadAllSaves(): Record<string, SavedGameState> {
   }
 }
 
-export function loadGameSave(saveKey: string): SavedGameState | null {
-  const all = loadAllSaves();
+export function loadGameSave(saveKey: string, accountId?: string): SavedGameState | null {
+  const all = loadAllSaves(accountId);
   return all[saveKey] ?? null;
 }
 
-export function saveGameState(saveKey: string, state: SavedGameState) {
+export function saveGameState(saveKey: string, state: SavedGameState, accountId?: string) {
   try {
-    const all = loadAllSaves();
+    const all = loadAllSaves(accountId);
     all[saveKey] = state;
-    localStorage.setItem(SAVES_KEY, JSON.stringify(all));
+    localStorage.setItem(acctKey(SAVES_KEY_PREFIX, accountId), JSON.stringify(all));
   } catch {
     // ignore
   }
 }
 
-export function deleteGameSave(saveKey: string) {
+export function deleteGameSave(saveKey: string, accountId?: string) {
   try {
-    const all = loadAllSaves();
+    const all = loadAllSaves(accountId);
     delete all[saveKey];
-    localStorage.setItem(SAVES_KEY, JSON.stringify(all));
+    localStorage.setItem(acctKey(SAVES_KEY_PREFIX, accountId), JSON.stringify(all));
   } catch {
     // ignore
   }

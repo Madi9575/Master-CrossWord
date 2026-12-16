@@ -209,7 +209,7 @@ function buildLangIndex(lang: DictionaryLang): LangIndex {
 
   for (let code = 65; code <= 90; code++) {
     const ch = String.fromCharCode(code);
-    if (!firstLetterClues.has(ch)) {
+    if (!firstLetterClues.get(ch)?.length) {
       firstLetterClues.set(ch, [
         {
           word: ch,

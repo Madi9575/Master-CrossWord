@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import confetti from 'canvas-confetti';
 import type { DictionaryLang } from './data/dictionaries';
 import type { PuzzleDefinition, PuzzleWord } from './data/puzzles';
 import {
@@ -8,32 +9,44 @@ import {
   type SavedGameState,
 } from './engine/gameLogic';
 import { generateCampaignPuzzle, generateDailyPuzzle } from './engine/puzzleGenerator';
-import { setHapticsEnabled, setSoundEnabled, stopAllSounds } from './utils/sound';
+import { getStrings } from './i18n/translations';
+import { playGrandVictoryFanfare, setHapticsEnabled, setSoundEnabled, stopAllSounds } from './utils/sound';
 import {
+  ACHIEVEMENTS,
+  getPlayerGrade,
   getTodayKey,
+  hasCompletedOnboarding,
+  loadActiveAccount,
   loadAllSaves,
   loadSettings,
   loadStats,
+  markOnboardingComplete,
+  saveActiveAccount,
   saveSettings,
   saveStats,
   type AppTheme,
   type PlayerStats,
   type SubscriptionPlan,
+  type UserAccount,
   type UserSettings,
 } from './utils/storage';
 import { DailyCalendarScreen } from './components/DailyCalendarScreen';
 import { GameScreen } from './components/GameScreen';
 import { HomeScreen } from './components/HomeScreen';
+import { LeaderboardModal } from './components/LeaderboardModal';
 import {
   BoosterShopModal,
+  CelebrationUnlockModal,
   InstallPwaModal,
   RewardGateSheet,
   RewardedAdModal,
   RulesModal,
   SubscriptionModal,
+  type CelebrationUnlock,
   type RewardKind,
   type ShopItemId,
 } from './components/Modals';
+import { OnboardingFlow, type AccountSignInPayload } from './components/OnboardingFlow';
 import { ProfileScreen, type ProfileSubView } from './components/ProfileScreen';
 import { SettingsScreen } from './components/SettingsScreen';
 import { SplashScreen } from './components/SplashScreen';
@@ -50,26 +63,43 @@ interface ActiveSession {
   dailyDateKey?: string;
   campaignLevel?: number;
   doublePointsActive: boolean;
+  noPenaltyActive: boolean;
+  extraBonusCells: number;
 }
 
 export function App() {
-  const [settings, setSettings] = useState<UserSettings>(() => loadSettings());
-  const [stats, setStats] = useState<PlayerStats>(() => loadStats());
-  const [saves, setSaves] = useState<Record<string, SavedGameState>>(() => loadAllSaves());
+  const [account, setAccount] = useState<UserAccount>(() => loadActiveAccount());
+  const [settings, setSettings] = useState<UserSettings>(() => loadSettings(loadActiveAccount().id));
+  const [stats, setStats] = useState<PlayerStats>(() => loadStats(loadActiveAccount().id));
+  const [saves, setSaves] = useState<Record<string, SavedGameState>>(() =>
+    loadAllSaves(loadActiveAccount().id)
+  );
+
+  // First-launch English language picker -> Account Sign-in / Guest mode!
+  const [onboardingStep, setOnboardingStep] = useState<'language' | 'account' | null>(() =>
+    hasCompletedOnboarding() ? null : 'language'
+  );
 
   const [activeTab, setActiveTab] = useState<MainTab>('home');
   const [profileInitialSub, setProfileInitialSub] = useState<ProfileSubView>('menu');
   const [showSettings, setShowSettings] = useState(false);
   const [activeSession, setActiveSession] = useState<ActiveSession | null>(null);
-  const [splashState, setSplashState] = useState<{ subtitle: string; durationMs: number } | null>({
-    subtitle: 'Chargement de vos grilles…',
-    durationMs: 1550,
-  });
+  const [splashState, setSplashState] = useState<{ subtitle: string; durationMs: number } | null>(
+    () =>
+      hasCompletedOnboarding()
+        ? {
+            subtitle: getStrings(loadSettings(loadActiveAccount().id).language).loadingGrids,
+            durationMs: 1450,
+          }
+        : null
+  );
 
   const [showRules, setShowRules] = useState(false);
   const [showInstall, setShowInstall] = useState(false);
   const [showSubscription, setShowSubscription] = useState(false);
   const [showShop, setShowShop] = useState(false);
+  const [showLeaderboard, setShowLeaderboard] = useState(false);
+  const [celebrationQueue, setCelebrationQueue] = useState<CelebrationUnlock[]>([]);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
 
   const [rewardGate, setRewardGate] = useState<{
@@ -81,12 +111,14 @@ export function App() {
     onGranted: () => void;
   } | null>(null);
 
+  const t = getStrings(settings.language);
+
   useEffect(() => {
     setSoundEnabled(settings.soundEnabled);
     setHapticsEnabled(settings.hapticsEnabled);
     document.documentElement.setAttribute('data-theme', settings.theme);
-    saveSettings(settings);
-  }, [settings]);
+    saveSettings(settings, account.id);
+  }, [account.id, settings]);
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -101,30 +133,91 @@ export function App() {
     setSettings((prev) => ({ ...prev, ...patch }));
   }, []);
 
+  const handleCompleteOnboardingAccount = useCallback(
+    (payload: AccountSignInPayload) => {
+      const normalizedId = payload.isGuest
+        ? 'guest'
+        : `acct_${(payload.email || payload.username).toLowerCase().replace(/[^a-z0-9]/g, '_')}`;
+
+      const nextAccount: UserAccount = {
+        id: normalizedId,
+        username: payload.username,
+        email: payload.email,
+        country: payload.country,
+        isGuest: payload.isGuest,
+        createdAt: Date.now(),
+      };
+
+      saveActiveAccount(nextAccount);
+      markOnboardingComplete();
+
+      // Load account-specific settings/stats while preserving the language just chosen in Step 1!
+      const loadedSettings = loadSettings(nextAccount.id);
+      const mergedSettings: UserSettings = { ...loadedSettings, language: settings.language };
+      saveSettings(mergedSettings, nextAccount.id);
+
+      setAccount(nextAccount);
+      setSettings(mergedSettings);
+      setStats(loadStats(nextAccount.id));
+      setSaves(loadAllSaves(nextAccount.id));
+      setOnboardingStep(null);
+      setSplashState({
+        subtitle: getStrings(mergedSettings.language).loadingGrids,
+        durationMs: 1100,
+      });
+    },
+    [settings.language]
+  );
+
   const activeTier = DIFFICULTY_MODES[settings.difficultyMode].tier;
 
-  const recordPuzzleWords = useCallback((words: PuzzleWord[]) => {
-    const newFullWords = words.filter((w) => w.word.length >= 3).map((w) => w.word);
-    if (newFullWords.length === 0) return;
-    setStats((prev) => {
-      const merged = [...new Set([...newFullWords, ...(prev.recentUsedWords ?? [])])].slice(0, 450);
-      const next = { ...prev, recentUsedWords: merged };
-      saveStats(next);
-      return next;
-    });
-  }, []);
+  const recordPuzzleWords = useCallback(
+    (words: PuzzleWord[]) => {
+      const newFullWords = words.filter((w) => w.word.length >= 3).map((w) => w.word);
+      if (newFullWords.length === 0) return;
+      setStats((prev) => {
+        const merged = [...new Set([...newFullWords, ...(prev.recentUsedWords ?? [])])].slice(0, 450);
+        const next = { ...prev, recentUsedWords: merged };
+        saveStats(next, account.id);
+        return next;
+      });
+    },
+    [account.id]
+  );
 
-  const consumeArmedDoublePoints = useCallback((): boolean => {
-    if (settings.doublePointsArmed && (settings.doublePointsBoosts ?? 0) > 0) {
+  const consumeArmedBoosters = useCallback(() => {
+    const doublePointsActive = Boolean(settings.doublePointsArmed && (settings.doublePointsBoosts ?? 0) > 0);
+    const noPenaltyActive = Boolean(settings.noPenaltyArmed && (settings.noPenaltyShields ?? 0) > 0);
+    const extraBonusCells = settings.bonusRadarArmed && (settings.bonusRadarBoosts ?? 0) > 0 ? 2 : 0;
+
+    if (doublePointsActive || noPenaltyActive || extraBonusCells > 0) {
       setSettings((prev) => ({
         ...prev,
         doublePointsArmed: false,
-        doublePointsBoosts: Math.max(0, (prev.doublePointsBoosts ?? 0) - 1),
+        doublePointsBoosts: doublePointsActive
+          ? Math.max(0, (prev.doublePointsBoosts ?? 0) - 1)
+          : prev.doublePointsBoosts ?? 0,
+        noPenaltyArmed: false,
+        noPenaltyShields: noPenaltyActive
+          ? Math.max(0, (prev.noPenaltyShields ?? 0) - 1)
+          : prev.noPenaltyShields ?? 0,
+        bonusRadarArmed: false,
+        bonusRadarBoosts:
+          extraBonusCells > 0
+            ? Math.max(0, (prev.bonusRadarBoosts ?? 0) - 1)
+            : prev.bonusRadarBoosts ?? 0,
       }));
-      return true;
     }
-    return false;
-  }, [settings.doublePointsArmed, settings.doublePointsBoosts]);
+
+    return { doublePointsActive, noPenaltyActive, extraBonusCells };
+  }, [
+    settings.bonusRadarArmed,
+    settings.bonusRadarBoosts,
+    settings.doublePointsArmed,
+    settings.doublePointsBoosts,
+    settings.noPenaltyArmed,
+    settings.noPenaltyShields,
+  ]);
 
   const startCampaignLevel = useCallback(
     (levelNumber: number) => {
@@ -136,14 +229,19 @@ export function App() {
         stats.recentUsedWords ?? []
       );
       recordPuzzleWords(puzzle.words);
-      const doublePointsActive = consumeArmedDoublePoints();
+      const boosters = consumeArmedBoosters();
       setSplashState({
-        subtitle: `Casse-tête ${levelNumber} · ${DIFFICULTY_MODES[settings.difficultyMode].shortLabel}`,
-        durationMs: 900,
+        subtitle: `${t.puzzle} ${levelNumber} · ${DIFFICULTY_MODES[settings.difficultyMode].shortLabel}`,
+        durationMs: 850,
       });
-      setActiveSession({ puzzle, isDaily: false, campaignLevel: levelNumber, doublePointsActive });
+      setActiveSession({
+        puzzle,
+        isDaily: false,
+        campaignLevel: levelNumber,
+        ...boosters,
+      });
     },
-    [activeTier, consumeArmedDoublePoints, recordPuzzleWords, settings.difficultyMode, settings.language, stats.recentUsedWords]
+    [activeTier, consumeArmedBoosters, recordPuzzleWords, settings.difficultyMode, settings.language, stats.recentUsedWords, t.puzzle]
   );
 
   const startDailyDate = useCallback(
@@ -156,21 +254,26 @@ export function App() {
         stats.recentUsedWords ?? []
       );
       recordPuzzleWords(puzzle.words);
-      const doublePointsActive = consumeArmedDoublePoints();
+      const boosters = consumeArmedBoosters();
       setSplashState({
-        subtitle: `Défi du jour · ${puzzle.title}`,
-        durationMs: 900,
+        subtitle: `${t.dailyChallenge} · ${puzzle.title}`,
+        durationMs: 850,
       });
-      setActiveSession({ puzzle, isDaily: true, dailyDateKey: dateKey, doublePointsActive });
+      setActiveSession({
+        puzzle,
+        isDaily: true,
+        dailyDateKey: dateKey,
+        ...boosters,
+      });
     },
-    [activeTier, consumeArmedDoublePoints, recordPuzzleWords, settings.language, stats.recentUsedWords]
+    [activeTier, consumeArmedBoosters, recordPuzzleWords, settings.language, stats.recentUsedWords, t.dailyChallenge]
   );
 
   const handleBackFromGame = useCallback(() => {
     stopAllSounds();
-    setSaves(loadAllSaves());
+    setSaves(loadAllSaves(account.id));
     setActiveSession(null);
-  }, []);
+  }, [account.id]);
 
   const handleWordsLearned = useCallback(
     (words: PuzzleWord[]) => {
@@ -190,11 +293,11 @@ export function App() {
           ...prev,
           learnedWords: [...additions, ...prev.learnedWords].slice(0, 300),
         };
-        saveStats(nextStats);
+        saveStats(nextStats, account.id);
         return nextStats;
       });
     },
-    [settings.language]
+    [account.id, settings.language]
   );
 
   const handleBuyShopItem = useCallback((item: ShopItemId, cost: number) => {
@@ -208,10 +311,23 @@ export function App() {
       else if (item === 'double_points') {
         next.doublePointsBoosts = (prev.doublePointsBoosts ?? 0) + 1;
         next.doublePointsArmed = true;
+      } else if (item === 'no_penalty_shield') {
+        next.noPenaltyShields = (prev.noPenaltyShields ?? 0) + 1;
+        next.noPenaltyArmed = true;
+      } else if (item === 'bonus_radar') {
+        next.bonusRadarBoosts = (prev.bonusRadarBoosts ?? 0) + 1;
+        next.bonusRadarArmed = true;
       } else if (item === 'strategist_pack') {
         next.freeHints += 3;
         next.freeShuffles += 3;
         next.freeWordReveals += 2;
+        next.doublePointsBoosts = (prev.doublePointsBoosts ?? 0) + 1;
+      } else if (item === 'grandmaster_pack') {
+        next.freeHints += 8;
+        next.freeShuffles += 6;
+        next.freeWordReveals += 5;
+        next.doublePointsBoosts = (prev.doublePointsBoosts ?? 0) + 2;
+        next.noPenaltyShields = (prev.noPenaltyShields ?? 0) + 2;
       }
       return next;
     });
@@ -235,10 +351,15 @@ export function App() {
       xpEarned: number;
       coinsEarned: number;
     }) => {
-      // Credit earned Gold Coins cleanly!
-      setSettings((prev) => ({ ...prev, coins: (prev.coins ?? 0) + result.coinsEarned }));
+      let gradeBonusCoins = 0;
+      const newUnlocks: CelebrationUnlock[] = [];
 
       setStats((prev) => {
+        const prevGrade = getPlayerGrade(prev.totalXp).grade;
+        const prevUnlockedAchIds = new Set(
+          ACHIEVEMENTS.filter((a) => a.getValue(prev) >= a.target).map((a) => a.id)
+        );
+
         const prevRec = prev.records[result.puzzleId];
         const dateKey = result.dailyDateKey ?? getTodayKey();
         const nextDailyDates =
@@ -283,11 +404,56 @@ export function App() {
             },
           },
         };
-        saveStats(nextStats);
+
+        // Detect NEW GRADE UP!
+        const nextGrade = getPlayerGrade(nextStats.totalXp).grade;
+        if (nextGrade.rank > prevGrade.rank) {
+          gradeBonusCoins = 100;
+          const localizedTitle = t.grades[nextGrade.rank - 1] ?? nextGrade.title;
+          newUnlocks.push({
+            kind: 'grade',
+            title: localizedTitle,
+            subtitle: `${t.newGradeTitle} (${nextGrade.rank}/8)`,
+            rewardText: '+100',
+            gemColor: nextGrade.gemColor,
+            gemDark: nextGrade.gemDark,
+            gemLight: nextGrade.gemLight,
+            targetSubView: 'rewards',
+          });
+        }
+
+        // Detect NEW ACHIEVEMENT UNLOCKED!
+        for (const ach of ACHIEVEMENTS) {
+          if (!prevUnlockedAchIds.has(ach.id) && ach.getValue(nextStats) >= ach.target) {
+            newUnlocks.push({
+              kind: 'achievement',
+              title: ach.title,
+              subtitle: ach.description,
+              rewardText: `+${ach.xp} XP`,
+              illustration: ach.illustration,
+              targetSubView: 'achievements',
+            });
+          }
+        }
+
+        saveStats(nextStats, account.id);
         return nextStats;
       });
+
+      setSettings((prev) => ({
+        ...prev,
+        coins: (prev.coins ?? 0) + result.coinsEarned + gradeBonusCoins,
+      }));
+
+      if (newUnlocks.length > 0) {
+        window.setTimeout(() => {
+          setCelebrationQueue((q) => [...q, ...newUnlocks]);
+          playGrandVictoryFanfare(true);
+          confetti({ particleCount: 70, spread: 75, origin: { y: 0.55 } });
+        }, 650);
+      }
     },
-    [settings.language]
+    [account.id, settings.language, t.grades, t.newGradeTitle]
   );
 
   const handleNextPuzzle = useCallback(() => {
@@ -324,6 +490,20 @@ export function App() {
     setShowInstall(false);
   };
 
+  // First-Launch Welcome Experience (English language picker -> Account Sign-in / Guest)
+  if (onboardingStep) {
+    return (
+      <OnboardingFlow
+        initialStep={onboardingStep}
+        currentLang={settings.language}
+        onSelectLanguage={(language: DictionaryLang) => updateSettings({ language })}
+        onCompleteAccount={handleCompleteOnboardingAccount}
+      />
+    );
+  }
+
+  const activeCelebration = celebrationQueue[0] ?? null;
+
   const renderMainContent = () => {
     if (showSettings) {
       return (
@@ -346,7 +526,7 @@ export function App() {
           onOpenRules={() => setShowRules(true)}
           onOpenInstall={() => setShowInstall(true)}
           onBack={() => {
-            setSaves(loadAllSaves());
+            setSaves(loadAllSaves(account.id));
             setShowSettings(false);
           }}
         />
@@ -356,7 +536,7 @@ export function App() {
     if (activeSession) {
       return (
         <GameScreen
-          key={`${activeSession.puzzle.id}-${settings.mode}-${settings.difficultyMode}-${settings.language}`}
+          key={`${activeSession.puzzle.id}-${settings.mode}-${settings.difficultyMode}-${settings.language}-${account.id}`}
           puzzle={activeSession.puzzle}
           mode={settings.mode}
           difficultyMode={settings.difficultyMode}
@@ -366,6 +546,8 @@ export function App() {
           consecutiveWins={stats.consecutiveWins ?? 0}
           totalXpBefore={stats.totalXp}
           doublePointsActive={activeSession.doublePointsActive}
+          noPenaltyActive={activeSession.noPenaltyActive}
+          extraBonusCells={activeSession.extraBonusCells}
           settings={settings}
           onConsumeHint={() =>
             setSettings((prev) => ({ ...prev, freeHints: Math.max(0, prev.freeHints - 1) }))
@@ -393,11 +575,13 @@ export function App() {
       <>
         {activeTab === 'home' && (
           <HomeScreen
+            account={account}
             settings={settings}
             stats={stats}
             saves={saves}
             onOpenSettings={() => setShowSettings(true)}
             onOpenShop={() => setShowShop(true)}
+            onOpenLeaderboard={() => setShowLeaderboard(true)}
             onOpenWordbook={() => {
               setProfileInitialSub('wordbook');
               setActiveTab('profile');
@@ -414,9 +598,12 @@ export function App() {
         {activeTab === 'profile' && (
           <ProfileScreen
             initialSubView={profileInitialSub}
+            account={account}
             settings={settings}
             stats={stats}
             onChangeLanguage={(language: DictionaryLang) => updateSettings({ language })}
+            onOpenLeaderboard={() => setShowLeaderboard(true)}
+            onSwitchAccount={() => setOnboardingStep('account')}
             onOpenSettings={() => setShowSettings(true)}
             onOpenRules={() => setShowRules(true)}
             onOpenInstall={() => setShowInstall(true)}
@@ -425,9 +612,10 @@ export function App() {
         )}
 
         <TabBar
+          lang={settings.language}
           activeTab={activeTab}
           onSelectTab={(tab) => {
-            setSaves(loadAllSaves());
+            setSaves(loadAllSaves(account.id));
             if (tab === 'profile') setProfileInitialSub('menu');
             setActiveTab(tab);
           }}
@@ -445,6 +633,39 @@ export function App() {
           subtitle={splashState.subtitle}
           durationMs={splashState.durationMs}
           onComplete={() => setSplashState(null)}
+        />
+      )}
+
+      {/* Grand Celebration Modal for New Grade / Achievement Unlock */}
+      {activeCelebration && (
+        <CelebrationUnlockModal
+          unlock={activeCelebration}
+          congratsLabel={t.congrats}
+          viewRewardsLabel={t.viewRewards}
+          keepPlayingLabel={t.keepPlaying}
+          onViewRewards={() => {
+            const sub = activeCelebration.targetSubView;
+            setCelebrationQueue((q) => q.slice(1));
+            stopAllSounds();
+            setActiveSession(null);
+            setShowSettings(false);
+            setProfileInitialSub(sub);
+            setActiveTab('profile');
+          }}
+          onKeepPlaying={() => setCelebrationQueue((q) => q.slice(1))}
+        />
+      )}
+
+      {showLeaderboard && (
+        <LeaderboardModal
+          lang={settings.language}
+          account={account}
+          stats={stats}
+          onPromptSignIn={() => {
+            setShowLeaderboard(false);
+            setOnboardingStep('account');
+          }}
+          onClose={() => setShowLeaderboard(false)}
         />
       )}
 
@@ -473,16 +694,26 @@ export function App() {
           freeWordReveals={settings.freeWordReveals}
           doublePointsBoosts={settings.doublePointsBoosts ?? 0}
           doublePointsArmed={Boolean(settings.doublePointsArmed)}
+          noPenaltyShields={settings.noPenaltyShields ?? 0}
+          noPenaltyArmed={Boolean(settings.noPenaltyArmed)}
+          bonusRadarBoosts={settings.bonusRadarBoosts ?? 0}
+          bonusRadarArmed={Boolean(settings.bonusRadarArmed)}
           onBuyItem={handleBuyShopItem}
           onToggleArmDoublePoints={() =>
             setSettings((prev) => ({ ...prev, doublePointsArmed: !prev.doublePointsArmed }))
+          }
+          onToggleArmNoPenalty={() =>
+            setSettings((prev) => ({ ...prev, noPenaltyArmed: !prev.noPenaltyArmed }))
+          }
+          onToggleArmBonusRadar={() =>
+            setSettings((prev) => ({ ...prev, bonusRadarArmed: !prev.bonusRadarArmed }))
           }
           onWatchAdForCoins={() => {
             setShowShop(false);
             setActiveAd({
               kind: 'coins',
               onGranted: () => {
-                setSettings((prev) => ({ ...prev, coins: (prev.coins ?? 0) + 25 }));
+                setSettings((prev) => ({ ...prev, coins: (prev.coins ?? 0) + 30 }));
                 setShowShop(true);
               },
             });
