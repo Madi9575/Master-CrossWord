@@ -1,12 +1,61 @@
 import type { DictionaryLang } from '../data/dictionaries';
 import type { DifficultyModeId, GameMode, SavedGameState } from '../engine/gameLogic';
 
-const SAVES_KEY = 'mcw_saves_v6';
+const SAVES_KEY = 'mcw_saves_v7';
 const STATS_KEY = 'lexia_stats_v1';
 const SETTINGS_KEY = 'lexia_settings_v1';
 
 export type SubscriptionPlan = 'monthly' | 'annual';
 export type AppTheme = 'ivoire' | 'brume' | 'nuit';
+
+export interface PlayerGrade {
+  rank: number;
+  title: string;
+  minXp: number;
+  gemColor: string;
+  gemDark: string;
+  gemLight: string;
+}
+
+export const PLAYER_GRADES: PlayerGrade[] = [
+  { rank: 1, title: 'Apprenti', minXp: 0, gemColor: '#22C55E', gemDark: '#15803D', gemLight: '#BBF7D0' },
+  { rank: 2, title: 'Curieux', minXp: 150, gemColor: '#10B981', gemDark: '#047857', gemLight: '#A7F3D0' },
+  { rank: 3, title: 'Érudit', minXp: 400, gemColor: '#3B82F6', gemDark: '#1D4ED8', gemLight: '#BFDBFE' },
+  { rank: 4, title: 'Stratège', minXp: 800, gemColor: '#0EA5E9', gemDark: '#0369A1', gemLight: '#BAE6FD' },
+  { rank: 5, title: 'Virtuose', minXp: 1400, gemColor: '#8B5CF6', gemDark: '#6D28D9', gemLight: '#DDD6FE' },
+  { rank: 6, title: 'Champion', minXp: 2200, gemColor: '#F59E0B', gemDark: '#B45309', gemLight: '#FDE68A' },
+  { rank: 7, title: 'Grand Maître', minXp: 3500, gemColor: '#EF4444', gemDark: '#B91C1C', gemLight: '#FECACA' },
+  { rank: 8, title: 'Légende', minXp: 5500, gemColor: '#FACC15', gemDark: '#A16207', gemLight: '#FEF9C3' },
+];
+
+export function getPlayerGrade(totalXp: number): {
+  grade: PlayerGrade;
+  nextGrade: PlayerGrade | null;
+  progressPct: number;
+  xpInGrade: number;
+  xpNeeded: number;
+} {
+  let current = PLAYER_GRADES[0];
+  let next: PlayerGrade | null = PLAYER_GRADES[1];
+  for (let i = 0; i < PLAYER_GRADES.length; i++) {
+    if (totalXp >= PLAYER_GRADES[i].minXp) {
+      current = PLAYER_GRADES[i];
+      next = PLAYER_GRADES[i + 1] ?? null;
+    }
+  }
+  if (!next) {
+    return { grade: current, nextGrade: null, progressPct: 100, xpInGrade: totalXp - current.minXp, xpNeeded: 0 };
+  }
+  const span = next.minXp - current.minXp;
+  const inGrade = totalXp - current.minXp;
+  return {
+    grade: current,
+    nextGrade: next,
+    progressPct: Math.min(100, Math.round((inGrade / span) * 100)),
+    xpInGrade: inGrade,
+    xpNeeded: span,
+  };
+}
 
 export interface LearnedWord {
   word: string;
@@ -25,9 +74,12 @@ export interface UserSettings {
   animatedReactions: boolean;
   isSubscribed: boolean;
   subscriptionPlan?: SubscriptionPlan;
+  coins: number;
   freeHints: number;
   freeShuffles: number;
   freeWordReveals: number;
+  doublePointsBoosts: number;
+  doublePointsArmed: boolean;
 }
 
 export interface PuzzleRecord {
@@ -67,9 +119,12 @@ const DEFAULT_SETTINGS: UserSettings = {
   hapticsEnabled: true,
   animatedReactions: true,
   isSubscribed: false,
-  freeHints: 2,
-  freeShuffles: 1,
-  freeWordReveals: 1,
+  coins: 180,
+  freeHints: 3,
+  freeShuffles: 2,
+  freeWordReveals: 2,
+  doublePointsBoosts: 1,
+  doublePointsArmed: false,
 };
 
 const DEFAULT_STATS: PlayerStats = {

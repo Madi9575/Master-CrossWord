@@ -1,18 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
-import {
-  ChevronLeft,
-  ChevronRight,
-  Flame,
-  Infinity as InfinityIcon,
-  Lightbulb,
-  Play,
-  RotateCcw,
-  Search,
-  Settings,
-  Shuffle,
-  Star,
-} from 'lucide-react';
+import { Infinity as InfinityIcon, Play } from 'lucide-react';
 import type { PuzzleDefinition, PuzzleWord } from '../data/puzzles';
 import {
   DIFFICULTY_MODES,
@@ -49,6 +37,17 @@ import {
 } from '../utils/sound';
 import { deleteGameSave, loadGameSave, saveGameState, type UserSettings } from '../utils/storage';
 import { CrosswordBoard } from './CrosswordBoard';
+import {
+  ArrowGameIcon,
+  CheckGameIcon,
+  FlameGameIcon,
+  HintGameIcon,
+  RecallGameIcon,
+  SettingsGameIcon,
+  StarGameIcon,
+  SwapGameIcon,
+  WordGameIcon,
+} from './GameIcons';
 import { PatienceModal, VictoryModal, type RewardKind } from './Modals';
 
 interface GameScreenProps {
@@ -59,6 +58,8 @@ interface GameScreenProps {
   dailyDateKey?: string;
   campaignLevel?: number;
   consecutiveWins: number;
+  totalXpBefore: number;
+  doublePointsActive: boolean;
   settings: UserSettings;
   onConsumeHint: () => void;
   onConsumeShuffle: () => void;
@@ -74,12 +75,14 @@ interface GameScreenProps {
     playerScore: number;
     aiScore: number;
     won: boolean;
+    earnedStars: number;
     wordsCompletedByPlayer: number;
     lettersPlacedByPlayer: number;
     bonusCellsHit: number;
     fullRacks: number;
     bestPrecisionStreak: number;
     xpEarned: number;
+    coinsEarned: number;
   }) => void;
   onNextPuzzle: () => void;
   onBackHome: () => void;
@@ -110,6 +113,18 @@ interface CandyComboBanner {
   tier: 1 | 2 | 3 | 4 | 5;
 }
 
+interface FlyingPointOrb {
+  id: string;
+  label: string; // "+1", "+4", "+6", "-1"
+  isPenalty: boolean;
+  isAi: boolean;
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  inFlight: boolean;
+}
+
 interface FlyingAiTile {
   id: string;
   letter: string;
@@ -129,6 +144,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   dailyDateKey,
   campaignLevel,
   consecutiveWins,
+  totalXpBefore,
+  doublePointsActive,
   settings,
   onConsumeHint,
   onConsumeShuffle,
@@ -174,6 +191,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const [recentAiTurnKeys, setRecentAiTurnKeys] = useState<string[]>([]);
   const [aiTargetCellKey, setAiTargetCellKey] = useState<string | null>(null);
   const [flyingAiTile, setFlyingAiTile] = useState<FlyingAiTile | null>(null);
+  const [flyingOrbs, setFlyingOrbs] = useState<FlyingPointOrb[]>([]);
+  const [displayPlayerScore, setDisplayPlayerScore] = useState(game.playerScore);
+  const [displayAiScore, setDisplayAiScore] = useState(game.aiScore);
   const [feedback, setFeedback] = useState<FeedbackPill | null>(null);
   const [aiThinking, setAiThinking] = useState(false);
 
@@ -182,7 +202,76 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const suppressNextClickRef = useRef(false);
   const finishedReportedRef = useRef(false);
   const aiTimersRef = useRef<number[]>([]);
+  const playerBadgeRef = useRef<HTMLSpanElement | null>(null);
   const aiBadgeRef = useRef<HTMLSpanElement | null>(null);
+
+  // Smooth digit-by-digit rolling score counter (both + and - deductions!)
+  useEffect(() => {
+    if (displayPlayerScore === game.playerScore) return;
+    const step = game.playerScore > displayPlayerScore ? 1 : -1;
+    const diff = Math.abs(game.playerScore - displayPlayerScore);
+    const delay = diff > 10 ? 28 : 52;
+    const t = window.setTimeout(() => setDisplayPlayerScore((s) => s + step), delay);
+    return () => window.clearTimeout(t);
+  }, [displayPlayerScore, game.playerScore]);
+
+  useEffect(() => {
+    if (displayAiScore === game.aiScore) return;
+    const step = game.aiScore > displayAiScore ? 1 : -1;
+    const diff = Math.abs(game.aiScore - displayAiScore);
+    const delay = diff > 10 ? 28 : 52;
+    const t = window.setTimeout(() => setDisplayAiScore((s) => s + step), delay);
+    return () => window.clearTimeout(t);
+  }, [displayAiScore, game.aiScore]);
+
+  // Launch smooth flying point orbs from exact board squares straight into Player or AI score badge!
+  const launchPointOrbs = useCallback(
+    (items: { cellKey: string; label: string; isPenalty?: boolean }[], target: 'player' | 'ai') => {
+      const targetEl = target === 'player' ? playerBadgeRef.current : aiBadgeRef.current;
+      const destRect = targetEl?.getBoundingClientRect();
+      if (!destRect || items.length === 0) return;
+
+      const toX = destRect.left + destRect.width / 2 - 18;
+      const toY = destRect.top + destRect.height / 2 - 14;
+
+      items.forEach((item, idx) => {
+        const cellEl = document.querySelector(`[data-cell-key="${item.cellKey}"]`) as HTMLElement | null;
+        if (!cellEl) return;
+        const r = cellEl.getBoundingClientRect();
+        const fromX = r.left + r.width / 2 - 18;
+        const fromY = r.top + r.height / 2 - 14;
+        const id = `orb-${Date.now()}-${idx}-${Math.random()}`;
+
+        window.setTimeout(() => {
+          setFlyingOrbs((prev) => [
+            ...prev,
+            {
+              id,
+              label: item.label,
+              isPenalty: Boolean(item.isPenalty),
+              isAi: target === 'ai',
+              fromX,
+              fromY,
+              toX,
+              toY,
+              inFlight: false,
+            },
+          ]);
+
+          window.requestAnimationFrame(() => {
+            window.requestAnimationFrame(() => {
+              setFlyingOrbs((prev) => prev.map((o) => (o.id === id ? { ...o, inFlight: true } : o)));
+            });
+          });
+
+          window.setTimeout(() => {
+            setFlyingOrbs((prev) => prev.filter((o) => o.id !== id));
+          }, 680);
+        }, idx * 85);
+      });
+    },
+    []
+  );
 
   useEffect(() => {
     aiTimersRef.current.forEach((id) => window.clearTimeout(id));
@@ -223,12 +312,35 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     }
   }, [game, saveKey]);
 
+  const starTarget3 = useMemo(
+    () => Math.max(24, Math.round(board.letterCells.length * 1.15)),
+    [board.letterCells.length]
+  );
+  const starProgressPct = Math.min(100, Math.round((game.playerScore / starTarget3) * 100));
+  const earnedStars =
+    game.playerScore >= starTarget3
+      ? 3
+      : game.playerScore >= Math.round(starTarget3 * 0.65)
+        ? 2
+        : game.playerScore >= Math.round(starTarget3 * 0.3)
+          ? 1
+          : 0;
+
   const xpEarned = useMemo(() => {
     const won = game.mode === 'solo' || game.playerScore > game.aiScore;
     const base = Math.max(25, game.playerScore);
     const tierMult = diffConfig.tier === 'Expert' ? 1.5 : diffConfig.tier === 'Difficile' ? 1.25 : 1;
     return Math.round((base + (won ? 35 : 15)) * tierMult);
   }, [diffConfig.tier, game.aiScore, game.mode, game.playerScore]);
+
+  const coinsEarned = useMemo(() => {
+    const won = game.mode === 'solo' || game.playerScore > game.aiScore;
+    let c = game.mode === 'solo' ? 25 : won ? 40 : 12;
+    if (isDaily) c += 50;
+    if (earnedStars >= 3) c += 15;
+    if (settings.isSubscribed) c = Math.round(c * 1.5);
+    return c;
+  }, [earnedStars, game.aiScore, game.mode, game.playerScore, isDaily, settings.isSubscribed]);
 
   useEffect(() => {
     if (game.finished && !finishedReportedRef.current) {
@@ -247,12 +359,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         playerScore: game.playerScore,
         aiScore: game.aiScore,
         won,
+        earnedStars,
         wordsCompletedByPlayer: game.playerWordsCompleted,
         lettersPlacedByPlayer,
         bonusCellsHit,
         fullRacks: game.playerFullRacks,
         bestPrecisionStreak: bestMatchStreak,
         xpEarned,
+        coinsEarned,
       });
 
       // Exaggerated Grand Victory Fanfare + Real Crowd Applause & Cheering + Bouquet Explosion!
@@ -321,18 +435,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     () => puzzle.words.filter((w) => w.word.length >= 2).length,
     [puzzle.words]
   );
-
-  // Candy Crush–inspired 3-Star Score Meter thresholds scaled to grid size
-  const starTarget3 = useMemo(() => Math.max(24, Math.round(board.letterCells.length * 1.15)), [board.letterCells.length]);
-  const starProgressPct = Math.min(100, Math.round((game.playerScore / starTarget3) * 100));
-  const earnedStars =
-    game.playerScore >= starTarget3
-      ? 3
-      : game.playerScore >= Math.round(starTarget3 * 0.65)
-        ? 2
-        : game.playerScore >= Math.round(starTarget3 * 0.3)
-          ? 1
-          : 0;
   const currentMultiplier = getStreakMultiplier(game.playerStreak);
 
   // Live visual word pattern (e.g. "S _ L _ I L") for the active word!
@@ -890,10 +992,23 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
         const aiCfg = DIFFICULTY_MODES[stateBeforeAi.difficultyMode];
         setAiScorePopKey((k) => k + 1);
+        // Launch smooth visible point orbs from AI's placed cells directly into AI's score pill!
+        const aiBonusSet = new Set(stateBeforeAi.bonusCellKeys ?? []);
+        const aiOrbItems = evalRes.correct.map((c) => ({
+          cellKey: c.cellKey,
+          label: aiBonusSet.has(c.cellKey) ? '+4' : '+1',
+        }));
+        if (evalRes.breakdown.wordBonus > 0 && evalRes.correct.length > 0) {
+          aiOrbItems.push({
+            cellKey: evalRes.correct[evalRes.correct.length - 1].cellKey,
+            label: `+${evalRes.breakdown.wordBonus}`,
+          });
+        }
+        launchPointOrbs(aiOrbItems, 'ai');
         showFeedback(
           `${aiCfg.aiName} +${evalRes.breakdown.totalPoints} pts${
             evalRes.breakdown.fullRackBonus > 0
-              ? ' • Main pleine !'
+              ? ' • Main pleine'
               : evalRes.breakdown.bonusCellPoints > 0
                 ? ' (★)'
                 : ''
@@ -970,7 +1085,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       'player',
       game.playerRack.length,
       game.bonusCellKeys,
-      game.playerStreak
+      game.playerStreak,
+      doublePointsActive
     );
 
     setHintCellKey(null);
@@ -984,21 +1100,48 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
     setPendingMap({});
 
+    // Launch smooth flying point orbs for BOTH positive points AND negative penalties (-1 per missed letter)!
+    const bonusSet = new Set(game.bonusCellKeys ?? []);
+    const playerOrbs: { cellKey: string; label: string; isPenalty?: boolean }[] = [];
+    for (const c of evalRes.correct) {
+      const base = bonusSet.has(c.cellKey) ? 4 : 1;
+      const val = evalRes.breakdown.doubleBoostApplied ? base * 2 : base;
+      playerOrbs.push({ cellKey: c.cellKey, label: `+${val}` });
+    }
+    if (evalRes.breakdown.wordBonus > 0 && evalRes.correct.length > 0) {
+      const wb = evalRes.breakdown.doubleBoostApplied
+        ? evalRes.breakdown.wordBonus * 2
+        : evalRes.breakdown.wordBonus;
+      playerOrbs.push({
+        cellKey: evalRes.correct[evalRes.correct.length - 1].cellKey,
+        label: `+${wb}`,
+      });
+    }
+    for (const w of evalRes.wrong) {
+      playerOrbs.push({ cellKey: w.cellKey, label: '−1', isPenalty: true });
+    }
+    launchPointOrbs(playerOrbs, 'player');
+
+    const nextPlayerScore = Math.max(0, game.playerScore + evalRes.breakdown.totalPoints);
+
     if (evalRes.correct.length === 0) {
       playWrong();
+      setScorePopKey((k) => k + 1);
       setConsecutiveWordsSolved(0);
+      const penText = `−${evalRes.breakdown.wrongPenalty} pt${evalRes.breakdown.wrongPenalty > 1 ? 's' : ''} (${evalRes.wrong.length} ratée${evalRes.wrong.length > 1 ? 's' : ''})`;
       if (game.mode === 'duel') {
-        showFeedback(`Placement incorrect — au tour de ${diffConfig.aiName}`, 'rose');
+        showFeedback(`${penText} · Au tour de ${diffConfig.aiName}`, 'rose');
         setGame((prev) => ({
           ...prev,
+          playerScore: nextPlayerScore,
           playerStreak: 0,
           turn: 'ai',
           turnNumber: prev.turnNumber + 1,
           updatedAt: Date.now(),
         }));
       } else {
-        setGame((prev) => ({ ...prev, playerStreak: 0 }));
-        showFeedback('Case incorrecte — essayez ailleurs', 'rose');
+        setGame((prev) => ({ ...prev, playerScore: nextPlayerScore, playerStreak: 0 }));
+        showFeedback(penText, 'rose');
       }
       return;
     }
@@ -1080,18 +1223,18 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     const refilled = refillRack(remainingRack, game.bag, 5);
 
     const extras: string[] = [];
+    if (evalRes.breakdown.doubleBoostApplied) extras.push('×2');
     if (evalRes.breakdown.bonusCellPoints > 0) extras.push(`★ +${evalRes.breakdown.bonusCellPoints}`);
     if (evalRes.breakdown.completedWords.length > 0) {
       extras.push(evalRes.breakdown.completedWords.map((w) => `« ${w.word} »`).join(', '));
     }
-    if (evalRes.breakdown.streakMultiplier > 1 && evalRes.breakdown.wordBonus > 0) {
-      extras.push(`Série ×${evalRes.breakdown.streakMultiplier}`);
-    }
+    if (evalRes.breakdown.wrongPenalty > 0) extras.push(`−${evalRes.breakdown.wrongPenalty} ratée${evalRes.breakdown.wrongPenalty > 1 ? 's' : ''}`);
     if (evalRes.breakdown.fullRackBonus > 0) extras.push('Main pleine +5');
 
+    const sign = evalRes.breakdown.totalPoints >= 0 ? '+' : '−';
     showFeedback(
-      `+${evalRes.breakdown.totalPoints} pts${extras.length ? ` • ${extras.join(' • ')}` : ''}`,
-      'accent'
+      `${sign}${Math.abs(evalRes.breakdown.totalPoints)} pts${extras.length ? ` · ${extras.join(' · ')}` : ''}`,
+      evalRes.breakdown.totalPoints < 0 ? 'rose' : 'accent'
     );
 
     const nextTurn = isBoardFull || game.mode === 'solo' ? 'player' : 'ai';
@@ -1103,10 +1246,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       playerRack: refilled.rack,
       aiRack: [],
       bag: refilled.bag,
-      playerScore: game.playerScore + evalRes.breakdown.totalPoints,
+      playerScore: nextPlayerScore,
       playerStreak: nextStreak,
       playerWordsCompleted: game.playerWordsCompleted + evalRes.breakdown.completedWords.length,
-      playerBestTurn: Math.max(game.playerBestTurn, evalRes.breakdown.totalPoints),
+      playerBestTurn: Math.max(game.playerBestTurn, Math.max(0, evalRes.breakdown.totalPoints)),
       playerFullRacks: game.playerFullRacks + (evalRes.breakdown.fullRackBonus > 0 ? 1 : 0),
       turn: nextTurn,
       finished: isBoardFull,
@@ -1160,25 +1303,31 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       style={{ backgroundColor: 'var(--lx-board-bg)', color: 'var(--lx-text)' }}
       className="min-h-dvh flex flex-col pt-safe"
     >
-      {/* Compact Header */}
-      <header className="w-full max-w-md mx-auto h-10 px-2 flex items-center justify-between">
+      {/* Compact Game Header with Sculpted 3D Icons */}
+      <header className="w-full max-w-md mx-auto h-12 px-3 flex items-center justify-between">
         <button
           type="button"
           onClick={() => {
             playTap();
             onBackHome();
           }}
-          style={{ color: 'var(--lx-accent)' }}
-          className="w-9 h-9 rounded-full flex items-center justify-center active:opacity-60 cursor-pointer"
+          className="w-10 h-10 rounded-full game-btn-circle flex items-center justify-center cursor-pointer"
           aria-label="Retour"
         >
-          <ChevronLeft className="w-6 h-6 stroke-[2.2]" />
+          <ArrowGameIcon dir="left" className="w-6 h-6" />
         </button>
 
         <div className="text-center leading-tight">
-          <h1 className="text-[16px] font-bold tracking-tight">{puzzle.title}</h1>
-          <p style={{ color: 'var(--lx-text-muted)' }} className="text-[10.5px] font-medium">
-            {diffConfig.shortLabel} • {puzzle.cols}×{puzzle.rows} • {settings.language.toUpperCase()}
+          <div className="flex items-center justify-center gap-1.5">
+            <h1 className="text-[18px] font-black tracking-tight">{puzzle.title}</h1>
+            {doublePointsActive && (
+              <span className="px-2 py-0.5 rounded-full game-btn-gold text-[10.5px] font-black">
+                ×2
+              </span>
+            )}
+          </div>
+          <p style={{ color: 'var(--lx-text-muted)' }} className="text-[11.5px] font-bold">
+            {diffConfig.shortLabel} · {puzzle.cols}×{puzzle.rows} · {settings.language.toUpperCase()}
           </p>
         </div>
 
@@ -1188,39 +1337,39 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             playTap();
             onOpenSettings();
           }}
-          style={{ color: 'var(--lx-accent)' }}
-          className="w-9 h-9 rounded-full flex items-center justify-center active:opacity-60 cursor-pointer"
+          className="w-10 h-10 rounded-full game-btn-circle flex items-center justify-center cursor-pointer"
           aria-label="Paramètres"
         >
-          <Settings className="w-5 h-5 stroke-[1.8]" />
+          <SettingsGameIcon className="w-6 h-6" />
         </button>
       </header>
 
-      {/* Scoreboard + Candy Crush–inspired 3-Star Progress Bar */}
+      {/* Scoreboard (rolling counters + flying orb targets!) + 3-Star Progress Bar */}
       <section className="w-full max-w-md mx-auto px-4 pt-0.5 pb-1.5 space-y-1.5">
         <div className="flex items-center justify-center gap-2">
           {mode === 'duel' ? (
-            <div className="flex items-center gap-2 text-[13px]">
+            <div className="flex items-center gap-2 text-[14.5px]">
               <span
                 style={{ color: game.turn === 'player' ? 'var(--lx-text)' : 'var(--lx-text-muted)' }}
-                className="font-semibold"
+                className="font-extrabold"
               >
                 Vous
               </span>
               <span
                 key={`ps-${scorePopKey}`}
+                ref={playerBadgeRef}
                 style={{
                   backgroundColor: game.turn === 'player' ? 'var(--lx-accent-soft)' : 'var(--lx-surface-muted)',
                   color: game.turn === 'player' ? 'var(--lx-accent)' : 'var(--lx-text-secondary)',
-                  border: game.turn === 'player' ? '1.5px solid var(--lx-accent-ring)' : '1px solid transparent',
+                  border: game.turn === 'player' ? '2px solid var(--lx-accent-ring)' : '1.5px solid var(--lx-border)',
                 }}
-                className={`min-w-[48px] h-7 px-2 rounded-lg flex items-center justify-center font-bold tabular-nums transition-all ${
+                className={`min-w-[54px] h-8 px-2.5 rounded-[10px] flex items-center justify-center text-[17px] font-black tabular-nums transition-all ${
                   scorePopKey > 0 ? 'animate-score-pop' : ''
                 }`}
               >
-                {game.playerScore}
+                {displayPlayerScore}
               </span>
-              <span style={{ color: 'var(--lx-text-muted)' }} className="text-[12px] font-medium">
+              <span style={{ color: 'var(--lx-text-muted)' }} className="text-[13px] font-bold">
                 vs
               </span>
               <span
@@ -1229,32 +1378,33 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 style={{
                   backgroundColor: game.turn === 'ai' ? 'var(--lx-gold-soft)' : 'var(--lx-surface-muted)',
                   color: game.turn === 'ai' ? 'var(--lx-gold)' : 'var(--lx-text-secondary)',
-                  border: game.turn === 'ai' ? '1.5px solid var(--lx-gold)' : '1px solid transparent',
+                  border: game.turn === 'ai' ? '2px solid var(--lx-gold)' : '1.5px solid var(--lx-border)',
                 }}
-                className={`min-w-[48px] h-7 px-2 rounded-lg flex items-center justify-center font-bold tabular-nums transition-all ${
+                className={`min-w-[54px] h-8 px-2.5 rounded-[10px] flex items-center justify-center text-[17px] font-black tabular-nums transition-all ${
                   aiScorePopKey > 0 ? 'animate-score-pop' : ''
                 }`}
               >
-                {game.aiScore}
+                {displayAiScore}
               </span>
               <span
                 style={{ color: game.turn === 'ai' ? 'var(--lx-text)' : 'var(--lx-text-muted)' }}
-                className="font-semibold"
+                className="font-extrabold"
               >
                 {diffConfig.aiName}
               </span>
             </div>
           ) : (
-            <div style={{ color: 'var(--lx-text-secondary)' }} className="flex items-center gap-3 text-[12.5px]">
+            <div style={{ color: 'var(--lx-text-secondary)' }} className="flex items-center gap-3 text-[14px] font-bold">
               <span
+                ref={playerBadgeRef}
                 style={{
                   backgroundColor: 'var(--lx-accent-soft)',
                   color: 'var(--lx-accent)',
-                  border: '1px solid var(--lx-accent-ring)',
+                  border: '2px solid var(--lx-accent-ring)',
                 }}
-                className="px-2.5 py-0.5 rounded-lg font-bold tabular-nums"
+                className="px-3 py-0.5 rounded-[10px] text-[16px] font-black tabular-nums"
               >
-                {game.playerScore} pts
+                {displayPlayerScore} pts
               </span>
               <span>
                 {game.completedWordIds.length}/{totalWords} mots
@@ -1266,20 +1416,19 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           {currentMultiplier > 1 && (
             <span
               style={{ backgroundColor: 'var(--lx-gold-soft)', color: 'var(--lx-gold)' }}
-              className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] font-bold animate-tile-pop"
-              title="Série de précision active"
+              className="inline-flex items-center gap-0.5 px-2.5 py-0.5 rounded-full text-[12px] font-black animate-tile-pop"
             >
-              <Flame className="w-3 h-3" />
+              <FlameGameIcon className="w-4 h-4" />
               <span>×{currentMultiplier}</span>
             </span>
           )}
         </div>
 
-        {/* Slim 3-Star Goal Bar (inspired by Candy Crush top-bar micro-goals) */}
-        <div className="max-w-[230px] mx-auto flex items-center gap-2">
+        {/* 3-Star Sculpted Progress Bar */}
+        <div className="max-w-[250px] mx-auto flex items-center gap-2">
           <div
-            style={{ backgroundColor: 'var(--lx-surface-muted)' }}
-            className="flex-1 h-[5px] rounded-full overflow-hidden"
+            style={{ backgroundColor: 'var(--lx-surface-muted)', border: '1px solid var(--lx-border)' }}
+            className="flex-1 h-[7px] rounded-full overflow-hidden"
           >
             <div
               style={{
@@ -1291,58 +1440,44 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           </div>
           <div className="flex items-center gap-0.5 shrink-0">
             {[1, 2, 3].map((n) => (
-              <Star
-                key={n}
-                style={{
-                  color: earnedStars >= n ? 'var(--lx-gold)' : 'var(--lx-border)',
-                }}
-                className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                  earnedStars >= n ? 'fill-current scale-105' : ''
-                }`}
-              />
+              <StarGameIcon key={n} className="w-4.5 h-4.5" active={earnedStars >= n} />
             ))}
           </div>
         </div>
       </section>
 
-      {/* Exclusive Léxia Focus Ribbon with Live Visual Word Slots! */}
-      <section className="w-full max-w-md mx-auto px-3 pb-1.5">
+      {/* Focus Ribbon with Larger Legible Clue & Live Visual Slots */}
+      <section className="w-full max-w-md mx-auto px-3 pb-2">
         <div
           style={{
             backgroundColor: 'var(--lx-surface)',
-            border: '1px solid var(--lx-border)',
+            border: '2px solid var(--lx-border)',
           }}
           className="rounded-[14px] p-[4px] flex items-center gap-1"
         >
           <button
             type="button"
             onClick={() => handleCycleClue(-1)}
-            style={{ color: 'var(--lx-text-secondary)' }}
-            className="w-7 h-7 rounded-[10px] flex items-center justify-center shrink-0 cursor-pointer"
+            className="w-8 h-8 rounded-[10px] flex items-center justify-center shrink-0 cursor-pointer active:scale-95"
             aria-label="Indice précédent"
           >
-            <ChevronLeft className="w-4 h-4" />
+            <ArrowGameIcon dir="left" className="w-5 h-5" />
           </button>
 
           <div className="flex-1 min-w-0 flex flex-col items-center justify-center gap-1 px-1">
-            <div className="flex items-center justify-center gap-1.5 max-w-full">
+            <div className="flex items-center justify-center gap-2 max-w-full">
               {activeWord?.illustration && (
                 <img
                   src={activeWord.illustration}
                   alt={activeWord.clue}
-                  className="w-5 h-5 object-contain shrink-0"
+                  className="w-6 h-6 object-contain shrink-0"
                 />
               )}
-              <p className="text-[12.5px] font-semibold truncate leading-tight">
-                {activeWord
-                  ? activeWord.clueOverlay
-                    ? `${activeWord.clueOverlay} (compléter)`
-                    : activeWord.clue
-                  : 'Touchez une case d’indice'}
+              <p className="text-[14px] font-extrabold truncate leading-tight">
+                {activeWord ? activeWord.clue : 'Touchez une case d’indice'}
               </p>
             </div>
 
-            {/* Live Word Slot Strip (e.g. L _ M P E) */}
             {activeWordSlots.length > 0 && (
               <div className="flex items-center justify-center gap-[3px]">
                 {activeWordSlots.map((slot) => (
@@ -1356,7 +1491,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                           : 'var(--lx-surface-muted)',
                       color: slot.isFocused ? '#FFFFFF' : 'var(--lx-text)',
                     }}
-                    className="w-[18px] h-[18px] rounded-[4px] text-[10.5px] font-bold flex items-center justify-center leading-none"
+                    className="w-[20px] h-[20px] rounded-[5px] text-[12px] font-black flex items-center justify-center leading-none"
                   >
                     {slot.letter || '·'}
                   </span>
@@ -1368,11 +1503,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           <button
             type="button"
             onClick={() => handleCycleClue(1)}
-            style={{ color: 'var(--lx-text-secondary)' }}
-            className="w-7 h-7 rounded-[10px] flex items-center justify-center shrink-0 cursor-pointer"
+            className="w-8 h-8 rounded-[10px] flex items-center justify-center shrink-0 cursor-pointer active:scale-95"
             aria-label="Indice suivant"
           >
-            <ChevronRight className="w-4 h-4" />
+            <ArrowGameIcon dir="right" className="w-5 h-5" />
           </button>
         </div>
       </section>
@@ -1422,9 +1556,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         )}
       </main>
 
-      {/* 5-Letter Tactile Sandstone Rack */}
-      <section className="w-full max-w-md mx-auto px-4 pt-2.5 pb-2">
-        <div className="grid grid-cols-5 gap-2 max-w-[295px] mx-auto">
+      {/* Larger 5-Letter Sculpted 3D Rack */}
+      <section className="w-full max-w-md mx-auto px-4 pt-3 pb-2.5">
+        <div className="grid grid-cols-5 gap-2.5 max-w-[320px] mx-auto">
           {Array.from({ length: 5 }).map((_, idx) => {
             const tile = game.playerRack[idx];
             if (!tile) {
@@ -1432,7 +1566,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 <div
                   key={`empty-${idx}`}
                   style={{ backgroundColor: 'var(--lx-surface-muted)' }}
-                  className="aspect-square rounded-lg"
+                  className="aspect-square rounded-[11px] game-well-3d"
                 />
               );
             }
@@ -1446,11 +1580,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                   key={tile.id}
                   style={{
                     backgroundColor: 'var(--lx-surface-muted)',
-                    border: '1px dashed var(--lx-border)',
+                    border: '1.5px dashed var(--lx-border)',
                   }}
-                  className="aspect-square rounded-lg flex items-center justify-center"
+                  className="aspect-square rounded-[11px] flex items-center justify-center"
                 >
-                  <span style={{ color: 'var(--lx-text-muted)' }} className="text-[19px] font-bold opacity-45">
+                  <span style={{ color: 'var(--lx-text-muted)' }} className="text-[22px] font-black opacity-40">
                     {tile.letter}
                   </span>
                 </div>
@@ -1464,7 +1598,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 disabled={!isPlayerTurn}
                 onClick={() => handleClickRackTile(tile)}
                 onPointerDown={(e) => startDrag(tile, 'rack', e)}
-                className={`aspect-square rounded-[9px] flex items-center justify-center text-[23px] font-bold select-none touch-none transition-transform cursor-grab active:cursor-grabbing ${
+                className={`aspect-square rounded-[11px] flex items-center justify-center text-[27px] font-black select-none touch-none transition-transform cursor-grab active:cursor-grabbing ${
                   isSelected ? 'lx-tile-selected -translate-y-1.5 scale-105' : 'lx-tile hover:-translate-y-0.5'
                 } ${isBeingDragged ? 'opacity-25 scale-95' : ''} ${
                   !isPlayerTurn ? 'opacity-55 cursor-not-allowed' : ''
@@ -1477,15 +1611,15 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         </div>
       </section>
 
-      {/* Refined Bottom Action Dock */}
+      {/* Harmonized 3D Sculpted Game Action Dock */}
       <footer
         style={{
           backgroundColor: 'var(--lx-surface)',
-          borderTop: '1px solid var(--lx-border)',
+          borderTop: '2px solid var(--lx-border)',
         }}
         className="w-full"
       >
-        <div className="w-full max-w-md mx-auto px-4 py-2.5 flex items-center justify-between gap-2">
+        <div className="w-full max-w-md mx-auto px-3.5 py-3 flex items-center justify-between gap-2">
           {pendingCount > 0 ? (
             <button
               type="button"
@@ -1495,16 +1629,13 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 setPendingMap({});
                 setSelectedTileId(null);
               }}
-              className="flex flex-col items-center gap-0.5 cursor-pointer active:scale-95 transition"
+              className="flex flex-col items-center gap-1 cursor-pointer transition"
               aria-label="Rappeler"
             >
-              <span
-                style={{ backgroundColor: 'var(--lx-surface-muted)', color: 'var(--lx-text-secondary)' }}
-                className="w-11 h-11 rounded-full flex items-center justify-center"
-              >
-                <RotateCcw className="w-[19px] h-[19px] stroke-[1.9]" />
+              <span className="w-12 h-12 rounded-full game-btn-circle flex items-center justify-center">
+                <RecallGameIcon className="w-7 h-7" />
               </span>
-              <span style={{ color: 'var(--lx-text-muted)' }} className="text-[10px] font-medium">
+              <span style={{ color: 'var(--lx-text-secondary)' }} className="text-[11px] font-bold">
                 Rappel
               </span>
             </button>
@@ -1513,54 +1644,42 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               type="button"
               disabled={!isPlayerTurn}
               onClick={handleShuffleButton}
-              className="flex flex-col items-center gap-0.5 disabled:opacity-45 cursor-pointer active:scale-95 transition"
+              className="flex flex-col items-center gap-1 disabled:opacity-45 cursor-pointer transition"
               aria-label="Échanger"
             >
-              <span
-                style={{ backgroundColor: 'var(--lx-surface-muted)', color: 'var(--lx-accent)' }}
-                className="relative w-11 h-11 rounded-full flex items-center justify-center"
-              >
-                <Shuffle className="w-[19px] h-[19px] stroke-[1.9]" />
+              <span className="relative w-12 h-12 rounded-full game-btn-circle flex items-center justify-center">
+                <SwapGameIcon className="w-7 h-7" />
                 {renderBoosterBadge(settings.freeShuffles)}
               </span>
-              <span style={{ color: 'var(--lx-text-muted)' }} className="text-[10px] font-medium">
+              <span style={{ color: 'var(--lx-text-secondary)' }} className="text-[11px] font-bold">
                 Échanger
               </span>
             </button>
           )}
 
-          {/* Center Pill: Passer / Valider */}
+          {/* Harmonized 3D Glossy Primary Action Pill: Valider / Passer */}
           <button
             type="button"
             disabled={!isPlayerTurn || (pendingCount === 0 && mode === 'solo')}
             onClick={handlePrimaryAction}
-            style={{
-              backgroundColor:
-                pendingCount > 0 && isPlayerTurn
-                  ? 'var(--lx-accent)'
-                  : mode === 'duel' && isPlayerTurn
-                    ? 'var(--lx-surface)'
-                    : 'var(--lx-surface-muted)',
-              color:
-                pendingCount > 0 && isPlayerTurn
-                  ? '#FFFFFF'
-                  : mode === 'duel' && isPlayerTurn
-                    ? 'var(--lx-accent)'
-                    : 'var(--lx-text-muted)',
-              border:
-                pendingCount === 0 && mode === 'duel' && isPlayerTurn
-                  ? '1px solid var(--lx-border)'
-                  : '1px solid transparent',
-            }}
-            className="flex-1 max-w-[165px] h-11 rounded-full font-semibold text-[15px] shadow-xs transition active:scale-[0.98] cursor-pointer"
+            className={`flex-1 max-w-[175px] h-13 rounded-[14px] font-black text-[16.5px] flex items-center justify-center gap-1.5 cursor-pointer ${
+              pendingCount > 0 && isPlayerTurn
+                ? 'game-btn-emerald'
+                : mode === 'duel' && isPlayerTurn
+                  ? 'game-btn-cream'
+                  : 'opacity-45 game-btn-cream cursor-not-allowed'
+            }`}
           >
-            {aiThinking
-              ? `${diffConfig.aiName} réfléchit…`
-              : pendingCount > 0
-                ? 'Valider'
-                : mode === 'duel'
-                  ? 'Passer'
-                  : 'Valider'}
+            {pendingCount > 0 && isPlayerTurn && <CheckGameIcon className="w-5 h-5" />}
+            <span>
+              {aiThinking
+                ? `${diffConfig.aiName}…`
+                : pendingCount > 0
+                  ? 'Valider'
+                  : mode === 'duel'
+                    ? 'Passer'
+                    : 'Valider'}
+            </span>
           </button>
 
           <div className="flex items-center gap-2">
@@ -1568,17 +1687,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               type="button"
               disabled={!isPlayerTurn}
               onClick={handleWordRevealButton}
-              className="flex flex-col items-center gap-0.5 disabled:opacity-45 cursor-pointer active:scale-95 transition"
+              className="flex flex-col items-center gap-1 disabled:opacity-45 cursor-pointer transition"
               aria-label="Révéler un mot"
             >
-              <span
-                style={{ backgroundColor: 'var(--lx-surface-muted)', color: 'var(--lx-accent)' }}
-                className="relative w-11 h-11 rounded-full flex items-center justify-center"
-              >
-                <Search className="w-[19px] h-[19px] stroke-[1.9]" />
+              <span className="relative w-12 h-12 rounded-full game-btn-circle flex items-center justify-center">
+                <WordGameIcon className="w-7 h-7" />
                 {renderBoosterBadge(settings.freeWordReveals)}
               </span>
-              <span style={{ color: 'var(--lx-text-muted)' }} className="text-[10px] font-medium">
+              <span style={{ color: 'var(--lx-text-secondary)' }} className="text-[11px] font-bold">
                 Mot
               </span>
             </button>
@@ -1587,17 +1703,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               type="button"
               disabled={!isPlayerTurn}
               onClick={handleHintButton}
-              className="flex flex-col items-center gap-0.5 disabled:opacity-45 cursor-pointer active:scale-95 transition"
+              className="flex flex-col items-center gap-1 disabled:opacity-45 cursor-pointer transition"
               aria-label="Indice"
             >
-              <span
-                style={{ backgroundColor: 'var(--lx-surface-muted)', color: 'var(--lx-accent)' }}
-                className="relative w-11 h-11 rounded-full flex items-center justify-center"
-              >
-                <Lightbulb className="w-[19px] h-[19px] stroke-[1.9]" />
+              <span className="relative w-12 h-12 rounded-full game-btn-circle flex items-center justify-center">
+                <HintGameIcon className="w-7 h-7" />
                 {renderBoosterBadge(settings.freeHints)}
               </span>
-              <span style={{ color: 'var(--lx-text-muted)' }} className="text-[10px] font-medium">
+              <span style={{ color: 'var(--lx-text-secondary)' }} className="text-[11px] font-bold">
                 Indice
               </span>
             </button>
@@ -1681,6 +1794,29 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         </div>
       )}
 
+      {/* Smooth Flying Point Orbs (+1 / +4 / -1) gliding directly from cells to Score Counter! */}
+      {flyingOrbs.map((orb) => (
+        <div
+          key={orb.id}
+          className="pointer-events-none fixed left-0 top-0 z-[60] px-2 py-0.5 rounded-full font-black text-[13px] text-white shadow-md"
+          style={{
+            backgroundColor: orb.isPenalty
+              ? '#DC2626'
+              : orb.isAi
+                ? '#D4811B'
+                : '#1E7E5D',
+            border: '1.5px solid rgba(255,255,255,0.7)',
+            transform: orb.inFlight
+              ? `translate3d(${orb.toX}px, ${orb.toY}px, 0) scale(0.85)`
+              : `translate3d(${orb.fromX}px, ${orb.fromY}px, 0) scale(1.18)`,
+            opacity: orb.inFlight ? 0.25 : 1,
+            transition: 'transform 560ms cubic-bezier(0.22, 1, 0.36, 1), opacity 560ms ease-in',
+          }}
+        >
+          {orb.label}
+        </div>
+      ))}
+
       {/* Exploding Bouquet Victory Summary */}
       {game.finished && (
         <VictoryModal
@@ -1692,7 +1828,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           totalWords={totalWords}
           bestTurn={game.playerBestTurn}
           fullRacks={game.playerFullRacks}
+          earnedStars={earnedStars}
           xpEarned={xpEarned}
+          coinsEarned={coinsEarned}
+          totalXpAfter={totalXpBefore + xpEarned}
           consecutiveWins={
             game.mode === 'solo' || game.playerScore > game.aiScore ? consecutiveWins + 1 : 0
           }

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Star } from 'lucide-react';
+import { ArrowGameIcon, StarGameIcon } from './GameIcons';
 import { getTrophyForMonth } from '../data/trophies';
 import { playTap } from '../utils/sound';
 import { getTodayKey, type PlayerStats } from '../utils/storage';
@@ -82,20 +82,15 @@ export const DailyCalendarScreen: React.FC<DailyCalendarScreenProps> = ({
             <button
               type="button"
               onClick={() => handleShiftMonth(-1)}
-              style={{
-                backgroundColor: 'var(--lx-surface)',
-                border: '1px solid var(--lx-border)',
-                color: 'var(--lx-text-secondary)',
-              }}
-              className="w-10 h-10 rounded-full flex items-center justify-center active:opacity-70 transition cursor-pointer"
+              className="w-11 h-11 rounded-full game-btn-circle flex items-center justify-center cursor-pointer"
               aria-label="Mois précédent"
             >
-              <ChevronLeft className="w-5 h-5 stroke-[1.9]" />
+              <ArrowGameIcon dir="left" className="w-6 h-6" />
             </button>
 
             <div
-              style={{ backgroundColor: 'var(--lx-surface)', border: '1px solid var(--lx-border)' }}
-              className="w-26 h-26 rounded-full flex items-center justify-center p-3"
+              style={{ backgroundColor: 'var(--lx-surface)', border: '2px solid var(--lx-border)' }}
+              className="w-28 h-28 rounded-full flex items-center justify-center p-3"
             >
               <img
                 src={monthTrophy.image}
@@ -110,15 +105,10 @@ export const DailyCalendarScreen: React.FC<DailyCalendarScreenProps> = ({
               type="button"
               disabled={!canGoNextMonth}
               onClick={() => handleShiftMonth(1)}
-              style={{
-                backgroundColor: 'var(--lx-surface)',
-                border: '1px solid var(--lx-border)',
-                color: 'var(--lx-text-secondary)',
-              }}
-              className="w-10 h-10 rounded-full flex items-center justify-center disabled:opacity-25 active:opacity-70 transition cursor-pointer"
+              className="w-11 h-11 rounded-full game-btn-circle flex items-center justify-center disabled:opacity-30 cursor-pointer"
               aria-label="Mois suivant"
             >
-              <ChevronRight className="w-5 h-5 stroke-[1.9]" />
+              <ArrowGameIcon dir="right" className="w-6 h-6" />
             </button>
           </div>
         </div>
@@ -133,8 +123,8 @@ export const DailyCalendarScreen: React.FC<DailyCalendarScreenProps> = ({
             <h2 className="text-[15.5px] font-semibold">
               {monthTrophy.monthName} {viewYear}
             </h2>
-            <div className="flex items-center gap-1.5 text-[14px] font-semibold">
-              <Star style={{ color: 'var(--lx-gold)' }} className="w-4 h-4 fill-current" />
+            <div className="flex items-center gap-1.5 text-[15px] font-extrabold">
+              <StarGameIcon className="w-5 h-5" active />
               <span className="tabular-nums">
                 {completedInMonth}/{daysInMonth}
               </span>
@@ -190,7 +180,7 @@ export const DailyCalendarScreen: React.FC<DailyCalendarScreenProps> = ({
                       future ? 'opacity-35 cursor-default' : ''
                     }`}
                   >
-                    {done ? <Star className="w-4 h-4 fill-current" /> : day}
+                    {done ? <StarGameIcon className="w-5 h-5" active /> : day}
                   </button>
                 </div>
               );
@@ -204,8 +194,7 @@ export const DailyCalendarScreen: React.FC<DailyCalendarScreenProps> = ({
             playTap();
             onPlayDailyDate(selectedDateKey);
           }}
-          style={{ backgroundColor: 'var(--lx-accent)' }}
-          className="w-full h-12 rounded-[12px] text-white font-semibold text-[15.5px] active:opacity-85 transition cursor-pointer"
+          className="w-full h-13 rounded-[14px] game-btn-emerald font-black text-[17px] cursor-pointer"
         >
           {completedSet.has(selectedDateKey) ? 'Rejouer' : 'Jouer'}
         </button>

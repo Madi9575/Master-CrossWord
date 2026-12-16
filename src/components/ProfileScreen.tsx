@@ -17,7 +17,8 @@ import { LANGUAGES, type DictionaryLang } from '../data/dictionaries';
 import { MONTHLY_TROPHIES } from '../data/trophies';
 import { DIFFICULTY_MODES } from '../engine/gameLogic';
 import { playTap } from '../utils/sound';
-import { ACHIEVEMENTS, computePlayerLevel, type PlayerStats, type UserSettings } from '../utils/storage';
+import { ACHIEVEMENTS, computePlayerLevel, getPlayerGrade, type PlayerStats, type UserSettings } from '../utils/storage';
+import { CoinIcon, GemRankIcon } from './GameIcons';
 
 export type ProfileSubView = 'menu' | 'rewards' | 'wordbook' | 'achievements' | 'dictionaries';
 
@@ -578,13 +579,61 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   }
 
   /* ---------------- Main Profil Tab ---------------- */
+  const gradeInfo = getPlayerGrade(stats.totalXp);
+
   return (
     <div style={{ backgroundColor: 'var(--lx-bg)', color: 'var(--lx-text)' }} className="min-h-dvh pt-safe pb-24">
       <header className="w-full max-w-md mx-auto h-12 px-4 flex items-center justify-center">
-        <h1 className="text-[18px] font-bold tracking-tight">Profil</h1>
+        <h1 className="text-[20px] font-black tracking-tight">Profil</h1>
       </header>
 
       <main className="w-full max-w-md mx-auto px-4 pt-2 space-y-4">
+        {/* Player Grade & Coins Banner */}
+        <div
+          style={{ backgroundColor: 'var(--lx-surface)', border: '2px solid var(--lx-border)' }}
+          className="rounded-[22px] p-[14px] space-y-3"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <GemRankIcon
+                className="w-11 h-11 shrink-0"
+                color={gradeInfo.grade.gemColor}
+                dark={gradeInfo.grade.gemDark}
+                light={gradeInfo.grade.gemLight}
+              />
+              <div>
+                <p style={{ color: 'var(--lx-text-muted)' }} className="text-[11.5px] font-bold uppercase tracking-wide">
+                  Grade {gradeInfo.grade.rank} / 8
+                </p>
+                <p className="text-[20px] font-black leading-tight">{gradeInfo.grade.title}</p>
+              </div>
+            </div>
+
+            <div className="h-9 px-3 rounded-full game-btn-cream flex items-center gap-1.5 shrink-0">
+              <CoinIcon className="w-5 h-5" />
+              <span className="text-[14px] font-black tabular-nums text-[#78350F]">
+                {settings.coins ?? 0}
+              </span>
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <div
+              style={{ backgroundColor: 'var(--lx-surface-muted)' }}
+              className="h-2.5 rounded-full overflow-hidden"
+            >
+              <div
+                style={{ width: `${Math.max(8, gradeInfo.progressPct)}%`, backgroundColor: 'var(--lx-accent)' }}
+                className="h-full rounded-full transition-all duration-300"
+              />
+            </div>
+            <p style={{ color: 'var(--lx-text-muted)' }} className="text-[12px] font-semibold">
+              {gradeInfo.nextGrade
+                ? `${gradeInfo.xpInGrade} / ${gradeInfo.xpNeeded} XP avant le grade ${gradeInfo.nextGrade.title}`
+                : 'Grade maximal atteint !'}
+            </p>
+          </div>
+        </div>
         {/* Top Career Summary */}
         <div className="grid grid-cols-3 gap-2.5 text-center">
           <div

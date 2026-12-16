@@ -25,12 +25,14 @@ import { DailyCalendarScreen } from './components/DailyCalendarScreen';
 import { GameScreen } from './components/GameScreen';
 import { HomeScreen } from './components/HomeScreen';
 import {
+  BoosterShopModal,
   InstallPwaModal,
   RewardGateSheet,
   RewardedAdModal,
   RulesModal,
   SubscriptionModal,
   type RewardKind,
+  type ShopItemId,
 } from './components/Modals';
 import { ProfileScreen, type ProfileSubView } from './components/ProfileScreen';
 import { SettingsScreen } from './components/SettingsScreen';
@@ -47,6 +49,7 @@ interface ActiveSession {
   isDaily: boolean;
   dailyDateKey?: string;
   campaignLevel?: number;
+  doublePointsActive: boolean;
 }
 
 export function App() {
@@ -66,6 +69,7 @@ export function App() {
   const [showRules, setShowRules] = useState(false);
   const [showInstall, setShowInstall] = useState(false);
   const [showSubscription, setShowSubscription] = useState(false);
+  const [showShop, setShowShop] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
 
   const [rewardGate, setRewardGate] = useState<{
@@ -103,12 +107,24 @@ export function App() {
     const newFullWords = words.filter((w) => w.word.length >= 3).map((w) => w.word);
     if (newFullWords.length === 0) return;
     setStats((prev) => {
-      const merged = [...new Set([...newFullWords, ...(prev.recentUsedWords ?? [])])].slice(0, 180);
+      const merged = [...new Set([...newFullWords, ...(prev.recentUsedWords ?? [])])].slice(0, 450);
       const next = { ...prev, recentUsedWords: merged };
       saveStats(next);
       return next;
     });
   }, []);
+
+  const consumeArmedDoublePoints = useCallback((): boolean => {
+    if (settings.doublePointsArmed && (settings.doublePointsBoosts ?? 0) > 0) {
+      setSettings((prev) => ({
+        ...prev,
+        doublePointsArmed: false,
+        doublePointsBoosts: Math.max(0, (prev.doublePointsBoosts ?? 0) - 1),
+      }));
+      return true;
+    }
+    return false;
+  }, [settings.doublePointsArmed, settings.doublePointsBoosts]);
 
   const startCampaignLevel = useCallback(
     (levelNumber: number) => {
@@ -120,13 +136,14 @@ export function App() {
         stats.recentUsedWords ?? []
       );
       recordPuzzleWords(puzzle.words);
+      const doublePointsActive = consumeArmedDoublePoints();
       setSplashState({
         subtitle: `Casse-tête ${levelNumber} · ${DIFFICULTY_MODES[settings.difficultyMode].shortLabel}`,
         durationMs: 900,
       });
-      setActiveSession({ puzzle, isDaily: false, campaignLevel: levelNumber });
+      setActiveSession({ puzzle, isDaily: false, campaignLevel: levelNumber, doublePointsActive });
     },
-    [activeTier, recordPuzzleWords, settings.difficultyMode, settings.language, stats.recentUsedWords]
+    [activeTier, consumeArmedDoublePoints, recordPuzzleWords, settings.difficultyMode, settings.language, stats.recentUsedWords]
   );
 
   const startDailyDate = useCallback(
@@ -139,13 +156,14 @@ export function App() {
         stats.recentUsedWords ?? []
       );
       recordPuzzleWords(puzzle.words);
+      const doublePointsActive = consumeArmedDoublePoints();
       setSplashState({
         subtitle: `Défi du jour · ${puzzle.title}`,
         durationMs: 900,
       });
-      setActiveSession({ puzzle, isDaily: true, dailyDateKey: dateKey });
+      setActiveSession({ puzzle, isDaily: true, dailyDateKey: dateKey, doublePointsActive });
     },
-    [activeTier, recordPuzzleWords, settings.language, stats.recentUsedWords]
+    [activeTier, consumeArmedDoublePoints, recordPuzzleWords, settings.language, stats.recentUsedWords]
   );
 
   const handleBackFromGame = useCallback(() => {
@@ -179,6 +197,26 @@ export function App() {
     [settings.language]
   );
 
+  const handleBuyShopItem = useCallback((item: ShopItemId, cost: number) => {
+    setSettings((prev) => {
+      const currentCoins = prev.coins ?? 0;
+      if (currentCoins < cost) return prev;
+      const next = { ...prev, coins: currentCoins - cost };
+      if (item === 'hints_3') next.freeHints += 3;
+      else if (item === 'shuffles_3') next.freeShuffles += 3;
+      else if (item === 'words_2') next.freeWordReveals += 2;
+      else if (item === 'double_points') {
+        next.doublePointsBoosts = (prev.doublePointsBoosts ?? 0) + 1;
+        next.doublePointsArmed = true;
+      } else if (item === 'strategist_pack') {
+        next.freeHints += 3;
+        next.freeShuffles += 3;
+        next.freeWordReveals += 2;
+      }
+      return next;
+    });
+  }, []);
+
   const handleFinishGame = useCallback(
     (result: {
       puzzleId: string;
@@ -188,13 +226,18 @@ export function App() {
       playerScore: number;
       aiScore: number;
       won: boolean;
+      earnedStars: number;
       wordsCompletedByPlayer: number;
       lettersPlacedByPlayer: number;
       bonusCellsHit: number;
       fullRacks: number;
       bestPrecisionStreak: number;
       xpEarned: number;
+      coinsEarned: number;
     }) => {
+      // Credit earned Gold Coins cleanly!
+      setSettings((prev) => ({ ...prev, coins: (prev.coins ?? 0) + result.coinsEarned }));
+
       setStats((prev) => {
         const prevRec = prev.records[result.puzzleId];
         const dateKey = result.dailyDateKey ?? getTodayKey();
@@ -321,6 +364,8 @@ export function App() {
           dailyDateKey={activeSession.dailyDateKey}
           campaignLevel={activeSession.campaignLevel}
           consecutiveWins={stats.consecutiveWins ?? 0}
+          totalXpBefore={stats.totalXp}
+          doublePointsActive={activeSession.doublePointsActive}
           settings={settings}
           onConsumeHint={() =>
             setSettings((prev) => ({ ...prev, freeHints: Math.max(0, prev.freeHints - 1) }))
@@ -352,7 +397,7 @@ export function App() {
             stats={stats}
             saves={saves}
             onOpenSettings={() => setShowSettings(true)}
-            onOpenSubscription={() => setShowSubscription(true)}
+            onOpenShop={() => setShowShop(true)}
             onOpenWordbook={() => {
               setProfileInitialSub('wordbook');
               setActiveTab('profile');
@@ -411,8 +456,42 @@ export function App() {
             setRewardGate(null);
             setActiveAd(pending);
           }}
+          onOpenShop={() => {
+            setRewardGate(null);
+            setShowShop(true);
+          }}
           onOpenSubscribe={() => setShowSubscription(true)}
           onClose={() => setRewardGate(null)}
+        />
+      )}
+
+      {showShop && (
+        <BoosterShopModal
+          coins={settings.coins ?? 0}
+          freeHints={settings.freeHints}
+          freeShuffles={settings.freeShuffles}
+          freeWordReveals={settings.freeWordReveals}
+          doublePointsBoosts={settings.doublePointsBoosts ?? 0}
+          doublePointsArmed={Boolean(settings.doublePointsArmed)}
+          onBuyItem={handleBuyShopItem}
+          onToggleArmDoublePoints={() =>
+            setSettings((prev) => ({ ...prev, doublePointsArmed: !prev.doublePointsArmed }))
+          }
+          onWatchAdForCoins={() => {
+            setShowShop(false);
+            setActiveAd({
+              kind: 'coins',
+              onGranted: () => {
+                setSettings((prev) => ({ ...prev, coins: (prev.coins ?? 0) + 25 }));
+                setShowShop(true);
+              },
+            });
+          }}
+          onOpenSubscribe={() => {
+            setShowShop(false);
+            setShowSubscription(true);
+          }}
+          onClose={() => setShowShop(false)}
         />
       )}
 

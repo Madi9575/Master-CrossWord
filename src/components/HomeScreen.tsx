@@ -1,24 +1,32 @@
 import React, { useMemo } from 'react';
-import { BookOpen, Check, Crown, Flame, Globe, Play, Settings, SlidersHorizontal } from 'lucide-react';
+import { BookOpen, Check, Globe, SlidersHorizontal } from 'lucide-react';
 import { LANGUAGES } from '../data/dictionaries';
 import { getTrophyForMonth } from '../data/trophies';
 import { DIFFICULTY_MODES, type SavedGameState } from '../engine/gameLogic';
 import { playTap } from '../utils/sound';
 import {
   computeDailyStreak,
-  computePlayerLevel,
   formatDateShortFrench,
+  getPlayerGrade,
   getTodayKey,
   type PlayerStats,
   type UserSettings,
 } from '../utils/storage';
+import {
+  CoinIcon,
+  FlameGameIcon,
+  GemRankIcon,
+  PlayGameIcon,
+  SettingsGameIcon,
+  ShopGameIcon,
+} from './GameIcons';
 
 interface HomeScreenProps {
   settings: UserSettings;
   stats: PlayerStats;
   saves: Record<string, SavedGameState>;
   onOpenSettings: () => void;
-  onOpenSubscription: () => void;
+  onOpenShop: () => void;
   onOpenWordbook: () => void;
   onPlayCampaignLevel: (levelNumber: number) => void;
   onPlayTodayDaily: () => void;
@@ -29,7 +37,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   stats,
   saves,
   onOpenSettings,
-  onOpenSubscription,
+  onOpenShop,
   onOpenWordbook,
   onPlayCampaignLevel,
   onPlayTodayDaily,
@@ -40,7 +48,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const todayShort = useMemo(() => formatDateShortFrench(todayKey), [todayKey]);
   const todayDone = stats.dailyCompletedDates.includes(todayKey);
   const dailyStreak = computeDailyStreak(stats.dailyCompletedDates);
-  const levelInfo = computePlayerLevel(stats.totalXp);
+  const gradeInfo = getPlayerGrade(stats.totalXp);
   const monthTrophy = getTrophyForMonth(new Date().getMonth());
 
   const currentLevel = Math.max(1, stats.campaignLevel);
@@ -59,82 +67,72 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       style={{ backgroundColor: 'var(--lx-bg)', color: 'var(--lx-text)' }}
       className="min-h-dvh flex flex-col pt-safe pb-24"
     >
-      <div className="w-full max-w-md mx-auto flex-1 flex flex-col px-4 pt-3 gap-3.5">
-        {/* Clean Native iOS Header — Logo height matches text stack cleanly */}
+      <div className="w-full max-w-md mx-auto flex-1 flex flex-col px-4 pt-3 gap-4">
+        {/* Game Header: Logo + Grade + Gold Coin Pill + 3D Settings */}
         <header className="flex items-center justify-between gap-2">
           <div className="flex items-stretch gap-2.5 min-w-0">
             <img
               src="/app-icon-192.png"
               alt="Master CrossWord"
-              className="w-[42px] h-[42px] self-center rounded-[10px] border border-black/10 shrink-0"
+              className="w-[46px] h-[46px] self-center rounded-[12px] border border-black/15 shrink-0"
             />
             <div className="min-w-0 flex flex-col justify-between py-[1px]">
-              <h1 className="text-[16px] sm:text-[18px] font-bold tracking-tight leading-none whitespace-nowrap truncate">
+              <h1 className="text-[17px] sm:text-[19px] font-extrabold tracking-tight leading-none whitespace-nowrap truncate">
                 Master CrossWord
               </h1>
               <div className="flex items-center gap-1.5">
+                <GemRankIcon
+                  className="w-4 h-4 shrink-0"
+                  color={gradeInfo.grade.gemColor}
+                  dark={gradeInfo.grade.gemDark}
+                  light={gradeInfo.grade.gemLight}
+                />
                 <span
                   style={{ color: 'var(--lx-accent)' }}
-                  className="text-[11.5px] font-semibold leading-tight whitespace-nowrap shrink-0"
+                  className="text-[12.5px] font-bold leading-tight whitespace-nowrap"
                 >
-                  Niv. {levelInfo.level}
-                </span>
-                <span style={{ color: 'var(--lx-text-muted)' }} className="text-[11px]">
-                  ·
-                </span>
-                <span
-                  style={{ color: 'var(--lx-text-muted)' }}
-                  className="text-[11.5px] font-medium leading-tight whitespace-nowrap truncate"
-                >
-                  Mots fléchés
+                  {gradeInfo.grade.title}
                 </span>
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            {!settings.isSubscribed && (
-              <button
-                type="button"
-                onClick={() => {
-                  playTap();
-                  onOpenSubscription();
-                }}
-                style={{
-                  backgroundColor: 'var(--lx-surface)',
-                  border: '1px solid var(--lx-border)',
-                  color: 'var(--lx-text)',
-                }}
-                className="h-9 px-3 rounded-full text-[12px] font-semibold flex items-center gap-1 whitespace-nowrap active:opacity-70 transition cursor-pointer"
-              >
-                <Crown style={{ color: 'var(--lx-gold)' }} className="w-3.5 h-3.5 shrink-0" />
-                <span>Plus</span>
-              </button>
-            )}
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Gold Coins Pill -> opens Booster Shop */}
+            <button
+              type="button"
+              onClick={() => {
+                playTap();
+                onOpenShop();
+              }}
+              className="h-10 px-3 rounded-full game-btn-cream flex items-center gap-1.5 cursor-pointer"
+              aria-label="Boutique et pièces d'or"
+            >
+              <CoinIcon className="w-5 h-5 shrink-0" />
+              <span className="text-[14px] font-black tabular-nums text-[#78350F]">
+                {settings.coins ?? 0}
+              </span>
+            </button>
+
             <button
               type="button"
               onClick={() => {
                 playTap();
                 onOpenSettings();
               }}
-              style={{
-                backgroundColor: 'var(--lx-surface)',
-                border: '1px solid var(--lx-border)',
-                color: 'var(--lx-text-secondary)',
-              }}
-              className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 active:opacity-70 transition cursor-pointer"
+              className="w-10 h-10 rounded-full game-btn-circle flex items-center justify-center shrink-0 cursor-pointer"
               aria-label="Paramètres"
             >
-              <Settings className="w-[18px] h-[18px] stroke-[1.75]" />
+              <SettingsGameIcon className="w-6 h-6" />
             </button>
           </div>
         </header>
 
-        {/* Primary Play Card — Concentric 28px outer - 16px pad = 12px inner, zero glow shadows */}
+        {/* Primary Play Card (Concentric: 28px outer - 16px pad = 12px inner) */}
         <section
           style={{
             backgroundColor: 'var(--lx-surface)',
-            border: '1px solid var(--lx-border)',
+            border: '2px solid var(--lx-border)',
           }}
           className="rounded-[28px] p-[16px] space-y-5"
         >
@@ -142,11 +140,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             <div>
               <p
                 style={{ color: 'var(--lx-text-muted)' }}
-                className="text-[11px] font-semibold uppercase tracking-wider"
+                className="text-[12px] font-bold uppercase tracking-wider"
               >
                 Chapitre {chapterNumber}
               </p>
-              <h2 className="text-[25px] font-bold tracking-tight leading-tight mt-0.5">
+              <h2 className="text-[28px] font-black tracking-tight leading-tight mt-0.5">
                 Casse-tête {currentLevel}
               </h2>
               <button
@@ -156,33 +154,34 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   onOpenSettings();
                 }}
                 style={{ color: 'var(--lx-text-secondary)' }}
-                className="inline-flex items-center gap-1.5 text-[12.5px] font-medium mt-1 active:opacity-70 cursor-pointer"
+                className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold mt-1 active:opacity-70 cursor-pointer"
               >
-                <SlidersHorizontal className="w-3.5 h-3.5 stroke-[1.75]" />
+                <SlidersHorizontal className="w-4 h-4 stroke-[2]" />
                 <span>{diffConfig.label}</span>
                 <span>·</span>
-                <Globe className="w-3.5 h-3.5 stroke-[1.75]" />
+                <Globe className="w-4 h-4 stroke-[2]" />
                 <span>{langMeta.badge}</span>
               </button>
             </div>
 
             <div
               style={{
-                backgroundColor: 'var(--lx-surface-muted)',
-                color: 'var(--lx-text-secondary)',
+                backgroundColor: 'var(--lx-gold-soft)',
+                color: 'var(--lx-gold)',
+                border: '1.5px solid var(--lx-border)',
               }}
-              className="px-2.5 py-1.5 rounded-[12px] flex items-center gap-1 text-[12px] font-semibold shrink-0"
+              className="px-3 py-1.5 rounded-[12px] flex items-center gap-1 text-[13.5px] font-extrabold shrink-0"
             >
-              <Flame style={{ color: 'var(--lx-gold)' }} className="w-3.5 h-3.5" />
+              <FlameGameIcon className="w-4.5 h-4.5" />
               <span>{dailyStreak} j</span>
             </div>
           </div>
 
-          {/* Minimalist 5-Step Chapter Track */}
+          {/* 5-Step Sculpted Chapter Track */}
           <div className="relative py-1">
             <div
               style={{ backgroundColor: 'var(--lx-border)' }}
-              className="absolute left-5 right-5 top-1/2 -translate-y-1/2 h-[2px]"
+              className="absolute left-5 right-5 top-1/2 -translate-y-1/2 h-[3px] rounded-full"
             />
             <div className="relative z-10 flex items-center justify-between">
               {chapterSteps.map((lvl) => {
@@ -197,49 +196,52 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       playTap();
                       onPlayCampaignLevel(lvl);
                     }}
-                    style={{
-                      backgroundColor: isCurrent
-                        ? 'var(--lx-accent)'
-                        : isDone
-                          ? 'var(--lx-accent-soft)'
-                          : 'var(--lx-surface)',
-                      border: isCurrent
-                        ? '1px solid var(--lx-accent)'
-                        : isDone
-                          ? '1px solid var(--lx-accent)'
-                          : '1px solid var(--lx-border)',
-                      color: isCurrent
-                        ? '#FFFFFF'
-                        : isDone
-                          ? 'var(--lx-accent)'
-                          : 'var(--lx-text-muted)',
-                    }}
-                    className={`rounded-[12px] flex items-center justify-center font-semibold transition ${
+                    style={
+                      !isCurrent
+                        ? {
+                            backgroundColor: isDone ? 'var(--lx-accent-soft)' : 'var(--lx-surface)',
+                            border: isDone
+                              ? '2px solid var(--lx-accent)'
+                              : '2px solid var(--lx-border)',
+                            color: isDone ? 'var(--lx-accent)' : 'var(--lx-text-muted)',
+                          }
+                        : undefined
+                    }
+                    className={`rounded-[12px] flex items-center justify-center font-extrabold transition ${
                       isCurrent
-                        ? 'w-11 h-11 text-[16px] cursor-pointer active:opacity-85'
+                        ? 'w-12 h-12 text-[18px] game-btn-emerald cursor-pointer'
                         : isDone
-                          ? 'w-10 h-10 text-[14px] cursor-pointer active:opacity-80'
-                          : 'w-10 h-10 text-[13px] cursor-default'
+                          ? 'w-11 h-11 text-[15px] cursor-pointer active:opacity-80'
+                          : 'w-11 h-11 text-[14px] cursor-default'
                     }`}
                   >
-                    {isDone ? <Check className="w-4 h-4 stroke-[2.2]" /> : lvl}
+                    {isDone ? <Check className="w-5 h-5 stroke-[2.8]" /> : lvl}
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {/* Clean Flat Matte Primary CTA (28 - 16 = 12px concentric radius) */}
+          {/* Active ×2 Booster Indicator */}
+          {settings.doublePointsArmed && (
+            <div
+              style={{ backgroundColor: 'var(--lx-gold-soft)', color: 'var(--lx-gold)' }}
+              className="rounded-[12px] px-3 py-2 text-[13px] font-bold text-center"
+            >
+              Booster Score ×2 activé pour cette partie !
+            </div>
+          )}
+
+          {/* Sculpted 3D Glossy Primary Play Button (28 - 16 = 12px concentric radius) */}
           <button
             type="button"
             onClick={() => {
               playTap();
               onPlayCampaignLevel(currentLevel);
             }}
-            style={{ backgroundColor: 'var(--lx-accent)' }}
-            className="w-full h-12 rounded-[12px] text-white font-semibold text-[15.5px] flex items-center justify-center gap-2 active:opacity-85 transition cursor-pointer"
+            className="w-full h-14 rounded-[12px] game-btn-emerald font-black text-[18px] tracking-tight flex items-center justify-center gap-2.5 cursor-pointer"
           >
-            <Play className="w-4 h-4 fill-current" />
+            <PlayGameIcon className="w-5 h-5" />
             <span>{hasSavedCurrent ? 'Continuer' : 'Jouer'}</span>
           </button>
         </section>
@@ -248,14 +250,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <section
           style={{
             backgroundColor: 'var(--lx-surface)',
-            border: '1px solid var(--lx-border)',
+            border: '2px solid var(--lx-border)',
           }}
           className="rounded-[24px] p-[12px] flex items-stretch justify-between gap-2.5"
         >
           <div className="flex items-stretch gap-3 min-w-0 flex-1">
             <div
               style={{ backgroundColor: 'var(--lx-surface-muted)' }}
-              className="w-[56px] self-stretch rounded-[12px] flex items-center justify-center p-2 shrink-0"
+              className="w-[60px] self-stretch rounded-[12px] flex items-center justify-center p-2 shrink-0"
             >
               <img
                 src={monthTrophy.image}
@@ -266,16 +268,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             <div className="min-w-0 flex flex-col justify-between py-[1px]">
               <p
                 style={{ color: 'var(--lx-accent)' }}
-                className="text-[10.5px] font-semibold uppercase tracking-wide whitespace-nowrap truncate leading-tight"
+                className="text-[11.5px] font-extrabold uppercase tracking-wide whitespace-nowrap truncate leading-tight"
               >
                 Défi du jour · {todayShort}
               </p>
-              <p className="text-[14.5px] font-semibold truncate leading-tight">{monthTrophy.title}</p>
+              <p className="text-[16px] font-extrabold truncate leading-tight">{monthTrophy.title}</p>
               <p
                 style={{ color: 'var(--lx-text-muted)' }}
-                className="text-[11.5px] truncate leading-tight"
+                className="text-[12.5px] font-medium truncate leading-tight"
               >
-                {todayDone ? 'Défi validé' : 'Grille quotidienne'}
+                {todayDone ? 'Défi validé (+50 pièces)' : 'Récompense : +50 pièces'}
               </p>
             </div>
           </div>
@@ -286,18 +288,45 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               playTap();
               onPlayTodayDaily();
             }}
-            style={{
-              backgroundColor: todayDone ? 'var(--lx-surface-muted)' : 'var(--lx-accent)',
-              color: todayDone ? 'var(--lx-text)' : '#FFFFFF',
-            }}
-            className="self-center px-3.5 py-2.5 rounded-[12px] text-[13px] font-semibold whitespace-nowrap shrink-0 active:opacity-80 transition cursor-pointer"
+            className={`self-center px-4 py-2.5 rounded-[12px] text-[14px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer ${
+              todayDone ? 'game-btn-cream' : 'game-btn-gold'
+            }`}
           >
             {todayDone ? 'Rejouer' : 'Jouer'}
           </button>
         </section>
 
-        {/* Quiet 2-Card Footer — Carnet de Mots & Progression (22px - 12px = 10px concentric) */}
+        {/* Bottom Action Row: Booster Shop + Grade & Carnet (Concentric 22px - 12px = 10px) */}
         <section className="grid grid-cols-2 gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              playTap();
+              onOpenShop();
+            }}
+            style={{
+              backgroundColor: 'var(--lx-surface)',
+              border: '2px solid var(--lx-border)',
+            }}
+            className="rounded-[22px] p-[12px] text-left active:translate-y-[1px] transition cursor-pointer flex flex-col justify-between gap-2"
+          >
+            <div className="flex items-center justify-between">
+              <ShopGameIcon className="w-8 h-8" />
+              <span
+                style={{ backgroundColor: 'var(--lx-gold-soft)', color: 'var(--lx-gold)' }}
+                className="px-2 py-0.5 rounded-[8px] text-[12px] font-extrabold"
+              >
+                Boosters
+              </span>
+            </div>
+            <div>
+              <p className="text-[15px] font-extrabold leading-tight">Boutique</p>
+              <p style={{ color: 'var(--lx-text-muted)' }} className="text-[12px] leading-snug mt-0.5">
+                Indices, Mots & ×2
+              </p>
+            </div>
+          </button>
+
           <button
             type="button"
             onClick={() => {
@@ -306,54 +335,21 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             }}
             style={{
               backgroundColor: 'var(--lx-surface)',
-              border: '1px solid var(--lx-border)',
+              border: '2px solid var(--lx-border)',
             }}
-            className="rounded-[22px] p-[12px] text-left active:opacity-75 transition cursor-pointer flex flex-col justify-between gap-2"
+            className="rounded-[22px] p-[12px] text-left active:translate-y-[1px] transition cursor-pointer flex flex-col justify-between gap-2"
           >
             <div className="flex items-center justify-between">
-              <BookOpen style={{ color: 'var(--lx-text-secondary)' }} className="w-[18px] h-[18px] stroke-[1.75]" />
-              <span className="text-[18px] font-bold tabular-nums">{stats.learnedWords.length}</span>
+              <BookOpen style={{ color: 'var(--lx-accent)' }} className="w-7 h-7 stroke-[2]" />
+              <span className="text-[20px] font-black tabular-nums">{stats.learnedWords.length}</span>
             </div>
             <div>
-              <p className="text-[13.5px] font-semibold leading-tight">Carnet de mots</p>
-              <p style={{ color: 'var(--lx-text-muted)' }} className="text-[11px] leading-snug mt-0.5">
-                Mots découverts
+              <p className="text-[15px] font-extrabold leading-tight">Carnet de mots</p>
+              <p style={{ color: 'var(--lx-text-muted)' }} className="text-[12px] leading-snug mt-0.5">
+                Grade {gradeInfo.grade.rank}/8 · {gradeInfo.progressPct}%
               </p>
             </div>
           </button>
-
-          <div
-            style={{
-              backgroundColor: 'var(--lx-surface)',
-              border: '1px solid var(--lx-border)',
-            }}
-            className="rounded-[22px] p-[12px] flex flex-col justify-between gap-2"
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-[13px] font-semibold">Progression</span>
-              <span style={{ color: 'var(--lx-accent)' }} className="text-[12px] font-semibold tabular-nums">
-                {levelInfo.progressPct}%
-              </span>
-            </div>
-            <div className="space-y-1.5">
-              <div
-                style={{ backgroundColor: 'var(--lx-surface-muted)' }}
-                className="h-1.5 rounded-full overflow-hidden"
-              >
-                <div
-                  style={{
-                    width: `${Math.max(6, levelInfo.progressPct)}%`,
-                    backgroundColor: 'var(--lx-accent)',
-                  }}
-                  className="h-full rounded-full transition-all duration-300"
-                />
-              </div>
-              <p style={{ color: 'var(--lx-text-muted)' }} className="text-[11px] tabular-nums">
-                {stats.gamesWon} victoire{stats.gamesWon > 1 ? 's' : ''} · {stats.gamesPlayed} grille
-                {stats.gamesPlayed > 1 ? 's' : ''}
-              </p>
-            </div>
-          </div>
         </section>
       </div>
     </div>

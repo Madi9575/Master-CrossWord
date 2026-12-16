@@ -154,12 +154,14 @@ export interface TurnScoreBreakdown {
   correctCount: number;
   wrongCount: number;
   letterPoints: number;
+  wrongPenalty: number;
   bonusCellPoints: number;
   completedWords: PuzzleWord[];
   wordBonus: number;
   streakMultiplier: number;
   fullRackBonus: number;
-  totalPoints: number;
+  doubleBoostApplied: boolean;
+  totalPoints: number; // Net points: can be negative when letters are missed!
 }
 
 export interface SavedGameState {
@@ -418,7 +420,8 @@ export function evaluatePlacements(
   owner: 'player' | 'ai',
   rackSizeAtStartOfTurn: number,
   bonusCellKeys: string[] = [],
-  currentStreak = 0
+  currentStreak = 0,
+  doublePointsBoost = false
 ): {
   correct: PlacementEntry[];
   wrong: PlacementEntry[];
@@ -453,7 +456,6 @@ export function evaluatePlacements(
 
   for (const w of board.puzzle.words) {
     if (completedSet.has(w.id)) continue;
-    // Only REAL words (length >= 2) trigger word completion bonuses & streaks!
     if (w.word.length < 2) continue;
     const keys = board.wordCells[w.id];
     if (keys.every((k) => Boolean(nextLocked[k]))) {
@@ -463,13 +465,18 @@ export function evaluatePlacements(
   }
 
   const letterPoints = correct.length;
+  const wrongPenalty = wrong.length; // -1 pt per missed letter!
   const bonusCellPoints = correct.filter((c) => bonusSet.has(c.cellKey)).length * 3;
   const effectiveStreak = owner === 'player' && wrong.length === 0 && correct.length > 0 ? currentStreak + 1 : 0;
   const streakMultiplier = owner === 'player' ? getStreakMultiplier(effectiveStreak) : 1;
   const baseWordBonus = newlyCompletedWords.reduce((sum, w) => sum + w.word.length, 0);
   const wordBonus = Math.round(baseWordBonus * streakMultiplier);
-  const fullRackBonus = rackSizeAtStartOfTurn === 5 && correct.length === 5 ? 5 : 0;
-  const totalPoints = letterPoints + bonusCellPoints + wordBonus + fullRackBonus;
+  const fullRackBonus = rackSizeAtStartOfTurn === 5 && correct.length === 5 && wrong.length === 0 ? 5 : 0;
+
+  const grossPositive = letterPoints + bonusCellPoints + wordBonus + fullRackBonus;
+  const doubleBoostApplied = owner === 'player' && doublePointsBoost && grossPositive > 0;
+  const finalPositive = doubleBoostApplied ? grossPositive * 2 : grossPositive;
+  const totalPoints = finalPositive - wrongPenalty;
 
   return {
     correct,
@@ -481,11 +488,13 @@ export function evaluatePlacements(
       correctCount: correct.length,
       wrongCount: wrong.length,
       letterPoints,
+      wrongPenalty,
       bonusCellPoints,
       completedWords: newlyCompletedWords,
       wordBonus,
       streakMultiplier,
       fullRackBonus,
+      doubleBoostApplied,
       totalPoints,
     },
   };
