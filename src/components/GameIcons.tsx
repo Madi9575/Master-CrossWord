@@ -598,3 +598,50 @@ export const GameToggle3D: React.FC<{
     </span>
   </button>
 );
+
+/** Sculpted 3D Lock icon for upcoming locked stages */
+export const LockGameIcon: React.FC<IconProps> = ({ className = 'w-5 h-5' }) => (
+  <svg viewBox="0 0 32 32" className={className} fill="none">
+    <path
+      d="M10.5 14V10.5C10.5 7.46 12.96 5 16 5C19.04 5 21.5 7.46 21.5 10.5V14"
+      stroke="currentColor"
+      strokeWidth="3.2"
+      strokeLinecap="round"
+    />
+    <rect x="6.5" y="13.5" width="19" height="14" rx="4" fill="currentColor" opacity="0.88" />
+    <circle cx="16" cy="19.5" r="2.1" fill="#F8F5EE" />
+    <path d="M16 20.5V23.5" stroke="#F8F5EE" strokeWidth="2" strokeLinecap="round" />
+  </svg>
+);
+
+/** Sculpted 3D Closed Treasure Chest icon for chapter rewards */
+export const ChestGameIcon: React.FC<IconProps> = ({ className = 'w-8 h-8' }) => (
+  <svg viewBox="0 0 40 40" className={className} fill="none">
+    <path
+      d="M7 18C7 11.8 11.5 8 20 8C28.5 8 33 11.8 33 18H7Z"
+      fill="#D97706"
+      stroke="#78350F"
+      strokeWidth="1.8"
+      strokeLinejoin="round"
+    />
+    <path d="M10 15C11.5 11.2 15 10 20 10C25 10 28.5 11.2 30 15" stroke="#FDE68A" strokeWidth="1.8" strokeLinecap="round" opacity="0.65" />
+    <rect x="6" y="17.5" width="28" height="15.5" rx="4.5" fill="#B45309" stroke="#78350F" strokeWidth="1.8" />
+    <rect x="6" y="16" width="28" height="4" rx="1.5" fill="#FBBF24" stroke="#78350F" strokeWidth="1.4" />
+    <rect x="11" y="10" width="3.5" height="22" fill="#FBBF24" stroke="#78350F" strokeWidth="1" />
+    <rect x="25.5" y="10" width="3.5" height="22" fill="#FBBF24" stroke="#78350F" strokeWidth="1" />
+    <rect x="16" y="14.5" width="8" height="9" rx="2.5" fill="#FEF08A" stroke="#78350F" strokeWidth="1.6" />
+    <circle cx="20" cy="18.6" r="1.4" fill="#78350F" />
+    <path d="M20 19.6V21.5" stroke="#78350F" strokeWidth="1.4" strokeLinecap="round" />
+  </svg>
+);
+
+/** Sculpted 3D Opened Chest icon for claimed chapter rewards */
+export const OpenedChestIcon: React.FC<IconProps> = ({ className = 'w-8 h-8' }) => (
+  <svg viewBox="0 0 40 40" className={className} fill="none">
+    <path d="M7 15L10 7H30L33 15H7Z" fill="#B45309" stroke="#78350F" strokeWidth="1.6" strokeLinejoin="round" />
+    <rect x="9" y="11" width="22" height="5" rx="1.5" fill="#451A03" opacity="0.65" />
+    <rect x="6" y="16" width="28" height="17" rx="4.5" fill="#D97706" stroke="#78350F" strokeWidth="1.8" />
+    <rect x="6" y="16" width="28" height="3.5" fill="#FBBF24" stroke="#78350F" strokeWidth="1.2" />
+    <rect x="16.5" y="15" width="7" height="6" rx="1.8" fill="#FEF08A" stroke="#78350F" strokeWidth="1.4" />
+  </svg>
+);

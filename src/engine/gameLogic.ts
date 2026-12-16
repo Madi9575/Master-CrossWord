@@ -155,13 +155,18 @@ export interface TurnScoreBreakdown {
   wrongCount: number;
   letterPoints: number;
   wrongPenalty: number;
+  bonusCellCount: number;
   bonusCellPoints: number;
   completedWords: PuzzleWord[];
   wordBonus: number;
+  streakCount: number;
+  streakBonus: number;
+  /** @deprecated kept as 1 for compatibility; streak uses clean flat integer `streakBonus` */
   streakMultiplier: number;
   fullRackBonus: number;
+  subtotalPositive: number;
   doubleBoostApplied: boolean;
-  totalPoints: number; // Net points: can be negative when letters are missed!
+  totalPoints: number; // Net integer points: can be negative when letters are missed!
 }
 
 export interface SavedGameState {
@@ -355,6 +360,12 @@ export function createNewGame(
   // AI shares the remaining pool fairly (never hoards 5 hidden tiles that starve the player in the endgame!)
   const aiRack: Tile[] = [];
 
+  // Defensively mark any multi-letter word already 100% covered by starter letters as completed
+  // so it can never be unexpectedly awarded on a later unrelated turn.
+  const initialCompletedWordIds = board.puzzle.words
+    .filter((w) => w.word.length >= 2 && board.wordCells[w.id].every((k) => Boolean(lockedCells[k])))
+    .map((w) => w.id);
+
   return {
     puzzleId: board.puzzle.id,
     boardSignature: computeBoardSignature(board),
@@ -369,7 +380,7 @@ export function createNewGame(
     playerScore: 0,
     aiScore: 0,
     playerStreak: 0,
-    completedWordIds: [],
+    completedWordIds: initialCompletedWordIds,
     playerWordsCompleted: 0,
     playerBestTurn: 0,
     playerFullRacks: 0,
@@ -407,13 +418,31 @@ export interface PlacementEntry {
   tile: Tile;
 }
 
-export function getStreakMultiplier(streak: number): number {
-  if (streak >= 4) return 2;
-  if (streak === 3) return 1.5;
-  if (streak === 2) return 1.25;
+/**
+ * Clean, flat integer streak bonus (no fractional rounding or ×4 stacking with Score ×2):
+ * 2 flawless turns -> +2, 3 flawless turns -> +4, 4+ flawless turns -> +6.
+ */
+export function getStreakBonus(streak: number): number {
+  if (streak >= 4) return 6;
+  if (streak === 3) return 4;
+  if (streak === 2) return 2;
+  return 0;
+}
+
+export function getStreakMultiplier(_streak: number): number {
   return 1;
 }
 
+/**
+ * Exact, transparent integer turn scoring:
+ *   +1 pt per correct letter placed
+ *   +L pts per newly completed word of length L >= 2
+ *   +3 pts per ★ bonus cell captured
+ *   +5 pts Full Rack bonus (5/5 tiles placed correctly, 0 wrong)
+ *   +streakBonus (player only, 0 wrong & >=1 right: +2 at 2, +4 at 3, +6 at 4+)
+ *   If Score ×2 booster is armed: positive subtotal is doubled ONCE (never ×4!)
+ *   −1 pt per wrong letter (0 if Zero-Penalty Shield is armed)
+ */
 export function evaluatePlacements(
   board: BoardModel,
   lockedCells: Record<string, LockedCell>,
@@ -468,17 +497,17 @@ export function evaluatePlacements(
   }
 
   const letterPoints = correct.length;
-  const wrongPenalty = owner === 'player' && noPenaltyShield ? 0 : wrong.length; // Shield protects from -1 pt penalty!
-  const bonusCellPoints = correct.filter((c) => bonusSet.has(c.cellKey)).length * 3;
+  const wrongPenalty = owner === 'player' && noPenaltyShield ? 0 : wrong.length;
+  const bonusCellCount = correct.filter((c) => bonusSet.has(c.cellKey)).length;
+  const bonusCellPoints = bonusCellCount * 3;
   const effectiveStreak = owner === 'player' && wrong.length === 0 && correct.length > 0 ? currentStreak + 1 : 0;
-  const streakMultiplier = owner === 'player' ? getStreakMultiplier(effectiveStreak) : 1;
-  const baseWordBonus = newlyCompletedWords.reduce((sum, w) => sum + w.word.length, 0);
-  const wordBonus = Math.round(baseWordBonus * streakMultiplier);
+  const streakBonus = owner === 'player' ? getStreakBonus(effectiveStreak) : 0;
+  const wordBonus = newlyCompletedWords.reduce((sum, w) => sum + w.word.length, 0);
   const fullRackBonus = rackSizeAtStartOfTurn === 5 && correct.length === 5 && wrong.length === 0 ? 5 : 0;
 
-  const grossPositive = letterPoints + bonusCellPoints + wordBonus + fullRackBonus;
-  const doubleBoostApplied = owner === 'player' && doublePointsBoost && grossPositive > 0;
-  const finalPositive = doubleBoostApplied ? grossPositive * 2 : grossPositive;
+  const subtotalPositive = letterPoints + bonusCellPoints + wordBonus + fullRackBonus + streakBonus;
+  const doubleBoostApplied = owner === 'player' && doublePointsBoost && subtotalPositive > 0;
+  const finalPositive = doubleBoostApplied ? subtotalPositive * 2 : subtotalPositive;
   const totalPoints = finalPositive - wrongPenalty;
 
   return {
@@ -492,11 +521,15 @@ export function evaluatePlacements(
       wrongCount: wrong.length,
       letterPoints,
       wrongPenalty,
+      bonusCellCount,
       bonusCellPoints,
       completedWords: newlyCompletedWords,
       wordBonus,
-      streakMultiplier,
+      streakCount: effectiveStreak,
+      streakBonus,
+      streakMultiplier: 1,
       fullRackBonus,
+      subtotalPositive,
       doubleBoostApplied,
       totalPoints,
     },

@@ -2,17 +2,20 @@ import React, { useState } from 'react';
 import { LANGUAGES, type DictionaryLang } from '../data/dictionaries';
 import { getStrings } from '../i18n/translations';
 import { playTap } from '../utils/sound';
+import { getLocalizedLanguageName } from '../utils/storage';
 import { CoinIcon, GemRankIcon, PlayGameIcon, StarGameIcon } from './GameIcons';
 
 export interface AccountSignInPayload {
   username: string;
   email?: string;
   country: string;
+  countryExplicit?: boolean;
   isGuest: boolean;
 }
 
 const COUNTRIES = [
   { code: 'FR', label: 'France' },
+  { code: 'CM', label: 'Cameroun' },
   { code: 'US', label: 'United States' },
   { code: 'GB', label: 'United Kingdom' },
   { code: 'CA', label: 'Canada' },
@@ -52,26 +55,15 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   // STEP 1: FIRST LAUNCH — ALWAYS PRESENTED IN ENGLISH SO ANY PLAYER WORLDWIDE UNDERSTANDS IMMEDIATELY!
   if (step === 'language') {
     return (
-      <div
-        style={{
-          background: 'radial-gradient(circle at 38% 22%, #235540 0%, #123D2C 55%, #0A291D 100%)',
-        }}
-        className="min-h-dvh text-[#F6F2E8] pt-safe pb-safe px-5 flex flex-col justify-between"
-      >
+      <div className="mc-emerald-backdrop min-h-dvh text-[#F6F2E8] pt-safe pb-safe px-5 flex flex-col justify-between">
         <div className="w-full max-w-md mx-auto flex-1 flex flex-col justify-center py-6 space-y-6">
           {/* Seamless Hero Logo */}
           <div className="text-center space-y-3">
-            <div
-              className="w-28 h-28 mx-auto rounded-[28px] overflow-hidden"
-              style={{
-                WebkitMaskImage: 'radial-gradient(circle at center, black 64%, transparent 100%)',
-                maskImage: 'radial-gradient(circle at center, black 64%, transparent 100%)',
-              }}
-            >
+            <div className="w-32 h-32 mx-auto flex items-center justify-center">
               <img
-                src="/app-icon-192.png"
+                src="/splash-emblem.png"
                 alt="Master CrossWord"
-                className="w-full h-full object-cover scale-[1.06]"
+                className="w-full h-full object-contain drop-shadow-[0_10px_18px_rgba(0,0,0,0.38)]"
               />
             </div>
 
@@ -113,7 +105,9 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                     <p className="text-[17px] font-black text-[#1A231F] leading-tight">
                       {lang.nativeName}
                     </p>
-                    <p className="text-[12px] font-semibold text-[#5C6660]">{lang.name}</p>
+                    <p className="text-[12px] font-semibold text-[#5C6660]">
+                      {getLocalizedLanguageName(lang.code, 'en')}
+                    </p>
                   </div>
                 </div>
                 <PlayGameIcon className="w-5 h-5 text-[#1C6B56]" />
@@ -134,17 +128,13 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       username: cleanName,
       email: email.trim() || undefined,
       country,
+      countryExplicit: true,
       isGuest: false,
     });
   };
 
   return (
-    <div
-      style={{
-        background: 'radial-gradient(circle at 38% 20%, #235540 0%, #123D2C 55%, #0A291D 100%)',
-      }}
-      className="min-h-dvh text-[#F6F2E8] pt-safe pb-safe px-5 flex flex-col justify-center"
-    >
+    <div className="mc-emerald-backdrop min-h-dvh text-[#F6F2E8] pt-safe pb-safe px-5 flex flex-col justify-center">
       <div className="w-full max-w-md mx-auto py-6 space-y-5">
         <div className="text-center space-y-2">
           <div className="flex items-center justify-center gap-2">
@@ -169,7 +159,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
               type="text"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="Ex: AlexMaster"
+              placeholder={t.onbUsernamePlaceholder}
               maxLength={20}
               style={{
                 backgroundColor: 'var(--lx-bg)',
@@ -188,7 +178,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="vous@exemple.com"
+              placeholder={t.onbEmailPlaceholder}
               style={{
                 backgroundColor: 'var(--lx-bg)',
                 border: '2px solid var(--lx-border)',
@@ -240,6 +230,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
             onCompleteAccount({
               username: t.guestMode,
               country,
+              countryExplicit: false,
               isGuest: true,
             });
           }}

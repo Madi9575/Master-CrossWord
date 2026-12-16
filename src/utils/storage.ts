@@ -12,8 +12,41 @@ export interface UserAccount {
   username: string;
   email?: string;
   country: string;
+  countryExplicit?: boolean;
   isGuest: boolean;
   createdAt: number;
+}
+
+export function defaultCountryForLang(lang: DictionaryLang): string {
+  switch (lang) {
+    case 'fr': return 'FR';
+    case 'es': return 'ES';
+    case 'it': return 'IT';
+    case 'de': return 'DE';
+    default: return 'US';
+  }
+}
+
+const LANG_DISPLAY_NAMES: Record<DictionaryLang, Record<DictionaryLang, string>> = {
+  fr: { fr: 'Français', en: 'Anglais', es: 'Espagnol', it: 'Italien', de: 'Allemand' },
+  en: { fr: 'French', en: 'English', es: 'Spanish', it: 'Italian', de: 'German' },
+  es: { fr: 'Francés', en: 'Inglés', es: 'Español', it: 'Italiano', de: 'Alemán' },
+  it: { fr: 'Francese', en: 'Inglese', es: 'Spagnolo', it: 'Italiano', de: 'Tedesco' },
+  de: { fr: 'Französisch', en: 'Englisch', es: 'Spanisch', it: 'Italienisch', de: 'Deutsch' },
+};
+
+export function getLocalizedLanguageName(target: DictionaryLang, uiLang: DictionaryLang): string {
+  return LANG_DISPLAY_NAMES[uiLang]?.[target] ?? LANG_DISPLAY_NAMES.en[target];
+}
+
+export function getLangLocale(lang: DictionaryLang): string {
+  switch (lang) {
+    case 'fr': return 'fr-FR';
+    case 'es': return 'es-ES';
+    case 'it': return 'it-IT';
+    case 'de': return 'de-DE';
+    default: return 'en-US';
+  }
 }
 
 export function hasCompletedOnboarding(): boolean {
@@ -146,6 +179,7 @@ export interface PuzzleRecord {
   completed: boolean;
   wins: number;
   bestScore: number;
+  bestStars?: number;
   lastPlayedAt: number;
 }
 
@@ -166,7 +200,8 @@ export interface PlayerStats {
   dailyCompletedDates: string[]; // YYYY-MM-DD
   loginDays: string[]; // YYYY-MM-DD
   learnedWords: LearnedWord[];
-  recentUsedWords: string[]; // Rolling history of last 180 words seen -> ZERO consecutive repeats!
+  recentUsedWords: string[]; // Rolling history of last 450 words seen -> ZERO consecutive repeats!
+  claimedChapterChests: number[];
   records: Record<string, PuzzleRecord>;
 }
 
@@ -209,6 +244,7 @@ const DEFAULT_STATS: PlayerStats = {
   loginDays: [],
   learnedWords: [],
   recentUsedWords: [],
+  claimedChapterChests: [],
   records: {},
 };
 
@@ -296,14 +332,29 @@ export function getTodayKey(): string {
   return `${y}-${m}-${day}`;
 }
 
-export function formatDateShortFrench(dateKey: string): string {
+export function formatDateShort(dateKey: string, lang: DictionaryLang = 'fr'): string {
   const [y, m, d] = dateKey.split('-').map(Number);
   const dt = new Date(y, (m || 1) - 1, d || 1);
   try {
-    return new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' }).format(dt);
+    return new Intl.DateTimeFormat(getLangLocale(lang), { day: 'numeric', month: 'short' }).format(dt);
   } catch {
     return dateKey;
   }
+}
+
+export function formatDateLong(dateKey: string, lang: DictionaryLang = 'fr'): string {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, d || 1);
+  try {
+    const out = new Intl.DateTimeFormat(getLangLocale(lang), { day: 'numeric', month: 'long' }).format(dt);
+    return out.charAt(0).toUpperCase() + out.slice(1);
+  } catch {
+    return dateKey;
+  }
+}
+
+export function formatDateShortFrench(dateKey: string): string {
+  return formatDateShort(dateKey, 'fr');
 }
 
 export function computeDailyStreak(dates: string[]): number {

@@ -59,7 +59,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
     }));
     const userEntry: GlobalPlayer = {
       id: account.id,
-      name: account.username,
+      name: account.isGuest ? t.guestMode : account.username,
       country: account.country || 'FR',
       xp: stats.totalXp,
       wins: stats.gamesWon,
@@ -70,7 +70,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
         ? [...base.filter((p) => p.country === userEntry.country), userEntry]
         : [...base, userEntry];
     return filtered.sort((a, b) => b.xp - a.xp || b.wins - a.wins);
-  }, [account.country, account.id, account.username, scope, stats.gamesWon, stats.totalXp]);
+  }, [account.country, account.id, account.isGuest, account.username, scope, stats.gamesWon, stats.totalXp, t.guestMode]);
 
   const userRankIdx = ranked.findIndex((p) => p.isUser);
 
@@ -93,7 +93,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
             <div>
               <h2 className="text-[20px] font-black leading-tight">{t.lbTitle}</h2>
               <p style={{ color: 'var(--lx-accent)' }} className="text-[12px] font-extrabold">
-                #{userRankIdx + 1} · {account.username}
+                #{userRankIdx + 1} · {account.isGuest ? t.guestMode : account.username}
               </p>
             </div>
           </div>
@@ -193,7 +193,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                         )}
                       </p>
                       <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[11.5px] font-bold">
-                        {player.country} · {player.wins} {t.victory.toLowerCase()}s
+                        {player.country} · {player.wins} {t.winsPlural}
                       </p>
                     </div>
                   </div>

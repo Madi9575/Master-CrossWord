@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
-import { Infinity as InfinityIcon, Play } from 'lucide-react';
+import { Info, Infinity as InfinityIcon, Play, X } from 'lucide-react';
 import type { PuzzleDefinition, PuzzleWord } from '../data/puzzles';
 import {
   DIFFICULTY_MODES,
@@ -10,7 +10,7 @@ import {
   evaluatePlacements,
   exchangeRackWithBag,
   findBestHint,
-  getStreakMultiplier,
+  getStreakBonus,
   isSavedGameValidForBoard,
   refillRack,
   type DifficultyModeId,
@@ -19,6 +19,7 @@ import {
   type PlacementEntry,
   type SavedGameState,
   type Tile,
+  type TurnScoreBreakdown,
 } from '../engine/gameLogic';
 import {
   playBonusMagic,
@@ -36,7 +37,7 @@ import {
   stopAllSounds,
 } from '../utils/sound';
 import { deleteGameSave, loadGameSave, saveGameState, type UserSettings } from '../utils/storage';
-import { getStrings } from '../i18n/translations';
+import { fmt, getStrings, type UiStrings } from '../i18n/translations';
 import { CrosswordBoard } from './CrosswordBoard';
 import {
   ArrowGameIcon,
@@ -78,6 +79,8 @@ interface GameScreenProps {
     playerScore: number;
     aiScore: number;
     won: boolean;
+    isDraw: boolean;
+    canUnlockNext: boolean;
     earnedStars: number;
     wordsCompletedByPlayer: number;
     lettersPlacedByPlayer: number;
@@ -111,14 +114,14 @@ interface FeedbackPill {
 
 interface CandyComboBanner {
   id: number;
-  word: string; // "Bien joué !", "Superbe !", "Brillant !", "Magistral !", "DIVIN !"
-  subtitle: string; // "Continuez sur cette lancée" or "+14 pts • MAIN PLEINE"
+  word: string;
+  subtitle: string;
   tier: 1 | 2 | 3 | 4 | 5;
 }
 
 interface FlyingPointOrb {
   id: string;
-  label: string; // "+1", "+4", "+6", "-1"
+  label: string;
   isPenalty: boolean;
   isAi: boolean;
   fromX: number;
@@ -137,6 +140,27 @@ interface FlyingAiTile {
   toY: number;
   size: number;
   inFlight: boolean;
+}
+
+function buildBreakdownReceipt(b: TurnScoreBreakdown, t: UiStrings): string {
+  const parts: string[] = [];
+  if (b.letterPoints > 0) parts.push(`${b.correctCount}${t.letterShort} +${b.letterPoints}`);
+  for (const w of b.completedWords) {
+    parts.push(`${w.word} +${w.word.length}`);
+  }
+  if (b.bonusCellPoints > 0) parts.push(`★ +${b.bonusCellPoints}`);
+  if (b.fullRackBonus > 0) parts.push(`${t.fullRackShort} +${b.fullRackBonus}`);
+  if (b.streakBonus > 0) parts.push(`🔥 +${b.streakBonus}`);
+  let line = parts.join(' · ');
+  if (b.doubleBoostApplied && line) {
+    line = `(${line}) ×2`;
+  }
+  if (b.wrongPenalty > 0) {
+    line = line ? `${line} · −${b.wrongPenalty}` : `−${b.wrongPenalty}`;
+  }
+  const sign = b.totalPoints >= 0 ? '+' : '−';
+  const total = `${sign}${Math.abs(b.totalPoints)} pts`;
+  return line ? `${total}  (${line})` : total;
 }
 
 export const GameScreen: React.FC<GameScreenProps> = ({
@@ -165,7 +189,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const t = getStrings(settings.language);
   const board = useMemo(() => buildBoardModel(puzzle), [puzzle]);
   const diffConfig = DIFFICULTY_MODES[difficultyMode];
+  const localizedDiff = t.difficultyModes[difficultyMode];
   const saveKey = `${puzzle.id}_${mode}_${difficultyMode}_${settings.language}`;
+
+  const [matchDouble, setMatchDouble] = useState(doublePointsActive);
+  const [matchShield, setMatchShield] = useState(noPenaltyActive);
 
   const [game, setGame] = useState<SavedGameState>(() => {
     const saved = loadGameSave(saveKey);
@@ -185,6 +213,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const [scorePopKey, setScorePopKey] = useState(0);
   const [aiScorePopKey, setAiScorePopKey] = useState(0);
   const [showPatienceModal, setShowPatienceModal] = useState(false);
+  const [showCluePopover, setShowCluePopover] = useState(false);
+  const [showScorePopover, setShowScorePopover] = useState(false);
+  const [lastTurnBreakdown, setLastTurnBreakdown] = useState<TurnScoreBreakdown | null>(null);
   const [pendingMap, setPendingMap] = useState<Record<string, Tile>>({});
   const [selectedTileId, setSelectedTileId] = useState<string | null>(null);
   const [activeWordId, setActiveWordId] = useState<string | null>(() => puzzle.words[0]?.id ?? null);
@@ -207,30 +238,72 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const [hoverCellKey, setHoverCellKey] = useState<string | null>(null);
   const suppressNextClickRef = useRef(false);
   const finishedReportedRef = useRef(false);
+  const submittingRef = useRef(false);
   const aiTimersRef = useRef<number[]>([]);
-  const playerBadgeRef = useRef<HTMLSpanElement | null>(null);
+  const playerBadgeRef = useRef<HTMLButtonElement | null>(null);
   const aiBadgeRef = useRef<HTMLSpanElement | null>(null);
+  const boardStageRef = useRef<HTMLElement | null>(null);
 
-  // Smooth digit-by-digit rolling score counter (both + and - deductions!)
+  // Compute exact integer cell size so the board fits the viewport with 0px overflow on every screen!
+  const [cellSize, setCellSize] = useState<number>(() => {
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 780;
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 380;
+    const estH = Math.max(160, vh - 318);
+    const estW = Math.max(200, Math.min(vw - 16, 420));
+    const cw = Math.floor((estW - 18 - (puzzle.cols + 1) * 2) / puzzle.cols);
+    const ch = Math.floor((estH - 22 - (puzzle.rows + 1) * 2) / puzzle.rows);
+    return Math.max(22, Math.min(58, cw, ch));
+  });
+
+  useLayoutEffect(() => {
+    const el = boardStageRef.current;
+    if (!el) return;
+
+    const recalc = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const availW = Math.min(rect.width - 12, 424);
+      const availH = rect.height - 10;
+      const frameOverheadX = 18; // 5px pad * 2 + 2px border * 2 + margin
+      const frameOverheadY = 22; // 5px pad * 2 + 2px border * 2 + 3D bottom shadow
+      const gapsX = (puzzle.cols + 1) * 2;
+      const gapsY = (puzzle.rows + 1) * 2;
+      const cw = Math.floor((availW - frameOverheadX - gapsX) / puzzle.cols);
+      const ch = Math.floor((availH - frameOverheadY - gapsY) / puzzle.rows);
+      const next = Math.max(22, Math.min(58, cw, ch));
+      setCellSize((prev) => (prev === next ? prev : next));
+    };
+
+    recalc();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(recalc);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', recalc);
+    return () => window.removeEventListener('resize', recalc);
+  }, [puzzle.cols, puzzle.rows]);
+
+  // Smooth digit-by-digit rolling score counter (both + and - deductions)
   useEffect(() => {
     if (displayPlayerScore === game.playerScore) return;
-    const step = game.playerScore > displayPlayerScore ? 1 : -1;
-    const diff = Math.abs(game.playerScore - displayPlayerScore);
-    const delay = diff > 10 ? 28 : 52;
-    const t = window.setTimeout(() => setDisplayPlayerScore((s) => s + step), delay);
-    return () => window.clearTimeout(t);
+    const diff = game.playerScore - displayPlayerScore;
+    const step = Math.abs(diff) > 18 ? Math.sign(diff) * 2 : Math.sign(diff);
+    const delay = Math.abs(diff) > 10 ? 26 : 48;
+    const timer = window.setTimeout(() => setDisplayPlayerScore((s) => s + step), delay);
+    return () => window.clearTimeout(timer);
   }, [displayPlayerScore, game.playerScore]);
 
   useEffect(() => {
     if (displayAiScore === game.aiScore) return;
-    const step = game.aiScore > displayAiScore ? 1 : -1;
-    const diff = Math.abs(game.aiScore - displayAiScore);
-    const delay = diff > 10 ? 28 : 52;
-    const t = window.setTimeout(() => setDisplayAiScore((s) => s + step), delay);
-    return () => window.clearTimeout(t);
+    const diff = game.aiScore - displayAiScore;
+    const step = Math.abs(diff) > 18 ? Math.sign(diff) * 2 : Math.sign(diff);
+    const delay = Math.abs(diff) > 10 ? 26 : 48;
+    const timer = window.setTimeout(() => setDisplayAiScore((s) => s + step), delay);
+    return () => window.clearTimeout(timer);
   }, [displayAiScore, game.aiScore]);
 
-  // Launch smooth flying point orbs from exact board squares straight into Player or AI score badge!
+  // Launch smooth flying point orbs from exact board squares straight into Player or AI score badge
   const launchPointOrbs = useCallback(
     (items: { cellKey: string; label: string; isPenalty?: boolean }[], target: 'player' | 'ai') => {
       const targetEl = target === 'player' ? playerBadgeRef.current : aiBadgeRef.current;
@@ -238,14 +311,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       if (!destRect || items.length === 0) return;
 
       const toX = destRect.left + destRect.width / 2 - 18;
-      const toY = destRect.top + destRect.height / 2 - 14;
+      const toY = destRect.top + destRect.height / 2 - 12;
 
       items.forEach((item, idx) => {
         const cellEl = document.querySelector(`[data-cell-key="${item.cellKey}"]`) as HTMLElement | null;
         if (!cellEl) return;
         const r = cellEl.getBoundingClientRect();
         const fromX = r.left + r.width / 2 - 18;
-        const fromY = r.top + r.height / 2 - 14;
+        const fromY = r.top + r.height / 2 - 12;
         const id = `orb-${Date.now()}-${idx}-${Math.random()}`;
 
         window.setTimeout(() => {
@@ -273,29 +346,44 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           window.setTimeout(() => {
             setFlyingOrbs((prev) => prev.filter((o) => o.id !== id));
           }, 680);
-        }, idx * 85);
+        }, idx * 80);
       });
     },
     []
   );
 
+  // Reset cleanly only when puzzle/mode/difficulty/language changes (preserving extraBonusCells on initial mount!)
+  const isFirstMountRef = useRef(true);
   useEffect(() => {
+    if (isFirstMountRef.current) {
+      isFirstMountRef.current = false;
+      return;
+    }
     aiTimersRef.current.forEach((id) => window.clearTimeout(id));
     aiTimersRef.current = [];
+    submittingRef.current = false;
+    setMatchDouble(doublePointsActive);
+    setMatchShield(noPenaltyActive);
+
     const saved = loadGameSave(saveKey);
-    if (isSavedGameValidForBoard(saved, board)) {
-      setGame({
-        ...saved,
-        bonusCellKeys: saved.bonusCellKeys ?? [],
-        playerStreak: saved.playerStreak ?? 0,
-      });
-    } else {
-      setGame(createNewGame(board, mode, difficultyMode, isDaily));
-    }
+    const nextGame: SavedGameState = isSavedGameValidForBoard(saved, board)
+      ? {
+          ...saved,
+          bonusCellKeys: saved.bonusCellKeys ?? [],
+          playerStreak: saved.playerStreak ?? 0,
+        }
+      : createNewGame(board, mode, difficultyMode, isDaily, extraBonusCells);
+
+    setGame(nextGame);
+    setDisplayPlayerScore(nextGame.playerScore);
+    setDisplayAiScore(nextGame.aiScore);
     setBestMatchStreak(0);
     setConsecutiveWordsSolved(0);
     setCandyBanner(null);
     setShowPatienceModal(false);
+    setShowCluePopover(false);
+    setShowScorePopover(false);
+    setLastTurnBreakdown(null);
     setPendingMap({});
     setSelectedTileId(null);
     setActiveWordId(puzzle.words[0]?.id ?? null);
@@ -308,9 +396,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     setFeedback(null);
     setAiThinking(false);
     finishedReportedRef.current = false;
-  }, [board, puzzle, mode, difficultyMode, isDaily, saveKey]);
+  }, [board, puzzle, mode, difficultyMode, isDaily, saveKey, doublePointsActive, noPenaltyActive, extraBonusCells]);
 
   useEffect(() => {
+    submittingRef.current = false;
     if (game.finished) {
       deleteGameSave(saveKey);
     } else {
@@ -332,26 +421,27 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           ? 1
           : 0;
 
+  const isVictory = game.mode === 'solo' || game.playerScore > game.aiScore;
+  const isDraw = game.mode === 'duel' && game.playerScore === game.aiScore;
+  const canUnlockNext = isDaily || isVictory || isDraw;
+
   const xpEarned = useMemo(() => {
-    const won = game.mode === 'solo' || game.playerScore > game.aiScore;
     const base = Math.max(25, game.playerScore);
     const tierMult = diffConfig.tier === 'Expert' ? 1.5 : diffConfig.tier === 'Difficile' ? 1.25 : 1;
-    return Math.round((base + (won ? 35 : 15)) * tierMult);
-  }, [diffConfig.tier, game.aiScore, game.mode, game.playerScore]);
+    return Math.round((base + (isVictory ? 35 : isDraw ? 25 : 15)) * tierMult);
+  }, [diffConfig.tier, game.playerScore, isDraw, isVictory]);
 
   const coinsEarned = useMemo(() => {
-    const won = game.mode === 'solo' || game.playerScore > game.aiScore;
-    let c = game.mode === 'solo' ? 25 : won ? 40 : 12;
+    let c = game.mode === 'solo' ? 25 : isVictory ? 40 : isDraw ? 24 : 12;
     if (isDaily) c += 50;
     if (earnedStars >= 3) c += 15;
     if (settings.isSubscribed) c = Math.round(c * 1.5);
     return c;
-  }, [earnedStars, game.aiScore, game.mode, game.playerScore, isDaily, settings.isSubscribed]);
+  }, [earnedStars, game.mode, isDaily, isDraw, isVictory, settings.isSubscribed]);
 
   useEffect(() => {
     if (game.finished && !finishedReportedRef.current) {
       finishedReportedRef.current = true;
-      const won = game.mode === 'solo' || game.playerScore > game.aiScore;
       const lettersPlacedByPlayer = Object.values(game.lockedCells).filter((c) => c.owner === 'player').length;
       const bonusCellsHit = (game.bonusCellKeys ?? []).filter(
         (k) => game.lockedCells[k]?.owner === 'player'
@@ -364,7 +454,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         campaignLevel,
         playerScore: game.playerScore,
         aiScore: game.aiScore,
-        won,
+        won: isVictory,
+        isDraw,
+        canUnlockNext,
         earnedStars,
         wordsCompletedByPlayer: game.playerWordsCompleted,
         lettersPlacedByPlayer,
@@ -375,47 +467,51 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         coinsEarned,
       });
 
-      // Exaggerated Grand Victory Fanfare + Real Crowd Applause & Cheering + Bouquet Explosion!
-      playGrandVictoryFanfare(isDaily || (won && consecutiveWins + 1 >= 2));
-
-      const bouquetColors = ['#F97316', '#F43F5E', '#FBBF24', '#1D6F5A', '#45B08E', '#EC4899'];
-      confetti({
-        particleCount: 95,
-        spread: 85,
-        origin: { y: 0.56 },
-        colors: bouquetColors,
-      });
-      window.setTimeout(() => {
+      if (isVictory || isDraw || isDaily) {
+        playGrandVictoryFanfare(isDaily || (isVictory && consecutiveWins + 1 >= 2));
+        const bouquetColors = ['#F97316', '#F43F5E', '#FBBF24', '#1D6F5A', '#45B08E', '#EC4899'];
         confetti({
-          particleCount: 55,
-          angle: 60,
-          spread: 60,
-          origin: { x: 0.08, y: 0.65 },
+          particleCount: 90,
+          spread: 85,
+          origin: { y: 0.56 },
           colors: bouquetColors,
         });
-        confetti({
-          particleCount: 55,
-          angle: 120,
-          spread: 60,
-          origin: { x: 0.92, y: 0.65 },
-          colors: bouquetColors,
-        });
-      }, 280);
+        window.setTimeout(() => {
+          confetti({
+            particleCount: 50,
+            angle: 60,
+            spread: 60,
+            origin: { x: 0.08, y: 0.65 },
+            colors: bouquetColors,
+          });
+          confetti({
+            particleCount: 50,
+            angle: 120,
+            spread: 60,
+            origin: { x: 0.92, y: 0.65 },
+            colors: bouquetColors,
+          });
+        }, 260);
+      }
     }
   }, [
     bestMatchStreak,
     campaignLevel,
+    canUnlockNext,
+    coinsEarned,
     consecutiveWins,
     dailyDateKey,
+    earnedStars,
     game.aiScore,
     game.bonusCellKeys,
     game.finished,
     game.lockedCells,
-    game.mode,
     game.playerFullRacks,
     game.playerScore,
     game.playerWordsCompleted,
     isDaily,
+    isDraw,
+    isVictory,
     onFinishGame,
     puzzle.id,
     xpEarned,
@@ -430,7 +526,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   }, []);
 
   const placedTileIds = useMemo(
-    () => new Set(Object.values(pendingMap).map((t) => t.id)),
+    () => new Set(Object.values(pendingMap).map((tile) => tile.id)),
     [pendingMap]
   );
 
@@ -441,9 +537,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     () => puzzle.words.filter((w) => w.word.length >= 2).length,
     [puzzle.words]
   );
-  const currentMultiplier = getStreakMultiplier(game.playerStreak);
+  const currentStreakBonus = getStreakBonus(game.playerStreak);
 
-  // Live visual word pattern (e.g. "S _ L _ I L") for the active word!
+  // Live visual word pattern slots for the active word (strictly single line, never wraps!)
   const activeWordSlots = useMemo(() => {
     if (!activeWord) return [];
     const keys = board.wordCells[activeWord.id] ?? [];
@@ -469,8 +565,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
   useEffect(() => {
     if (!candyBanner) return;
-    const t = window.setTimeout(() => setCandyBanner(null), 1850);
-    return () => window.clearTimeout(t);
+    const timer = window.setTimeout(() => setCandyBanner(null), 1850);
+    return () => window.clearTimeout(timer);
   }, [candyBanner]);
 
   const showFeedback = useCallback(
@@ -483,8 +579,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
   useEffect(() => {
     if (!feedback) return;
-    const t = window.setTimeout(() => setFeedback(null), 2050);
-    return () => window.clearTimeout(t);
+    const timer = window.setTimeout(() => setFeedback(null), 2600);
+    return () => window.clearTimeout(timer);
   }, [feedback]);
 
   const findNextEmptyInWord = useCallback(
@@ -515,8 +611,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         if (fromBoardKey && next[fromBoardKey]?.id === tile.id) {
           delete next[fromBoardKey];
         } else {
-          for (const [k, t] of Object.entries(next)) {
-            if (t.id === tile.id) delete next[k];
+          for (const [k, existing] of Object.entries(next)) {
+            if (existing.id === tile.id) delete next[k];
           }
         }
         const displaced = next[targetKey];
@@ -541,6 +637,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     (word: PuzzleWord) => {
       playTap();
       setActiveWordId(word.id);
+      setShowCluePopover(false);
+      setShowScorePopover(false);
       const firstEmpty = (board.wordCells[word.id] ?? []).find(
         (k) => !game.lockedCells[k] && !pendingMap[k]
       );
@@ -564,6 +662,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         suppressNextClickRef.current = false;
         return;
       }
+      setShowCluePopover(false);
+      setShowScorePopover(false);
 
       const cell = board.letterCells.find((c) => c.key === key);
       if (!cell) return;
@@ -598,7 +698,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       }
 
       if (selectedTileId) {
-        const tile = game.playerRack.find((t) => t.id === selectedTileId);
+        const tile = game.playerRack.find((tk) => tk.id === selectedTileId);
         if (tile) {
           placeTileOnCell(tile, key);
           return;
@@ -630,6 +730,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       }
       if (!isPlayerTurn) return;
       if (placedTileIds.has(tile.id)) return;
+      setShowCluePopover(false);
+      setShowScorePopover(false);
 
       if (focusedCellKey && !game.lockedCells[focusedCellKey] && !pendingMap[focusedCellKey]) {
         placeTileOnCell(tile, focusedCellKey);
@@ -696,7 +798,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         if (target && target !== drag.fromCellKey) {
           placeTileOnCell(drag.tile, target, drag.fromCellKey);
         } else if (drag.source === 'board' && drag.fromCellKey && target !== drag.fromCellKey) {
-          // Dragged off board or down onto the rack -> cleanly remove & return tile to rack!
           playRecall();
           setPendingMap((prev) => {
             const next = { ...prev };
@@ -727,8 +828,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     playHint();
     setPendingMap((prev) => {
       const next = { ...prev };
-      for (const [k, t] of Object.entries(next)) {
-        if (t.id === hint.tile.id) delete next[k];
+      for (const [k, existing] of Object.entries(next)) {
+        if (existing.id === hint.tile.id) delete next[k];
       }
       next[hint.cellKey] = hint.tile;
       return next;
@@ -739,8 +840,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       setActiveWordId(cell.wordIds[0]);
     }
     setSelectedTileId(null);
-    showFeedback(`Indice placé : lettre ${hint.tile.letter}`, 'accent');
-  }, [activeWordId, board, game.lockedCells, game.playerRack, pendingMap, showFeedback]);
+    showFeedback(fmt(t.hintPlaced, { letter: hint.tile.letter }), 'accent');
+  }, [activeWordId, board, game.lockedCells, game.playerRack, pendingMap, showFeedback, t.hintPlaced]);
 
   const executeShuffle = useCallback(() => {
     playTap();
@@ -750,14 +851,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       const exchanged = exchangeRackWithBag(prev.playerRack, prev.bag);
       return { ...prev, playerRack: exchanged.rack, bag: exchanged.bag };
     });
-    showFeedback(game.bag.length > 0 ? 'Chevalet renouvelé' : 'Lettres mélangées', 'accent');
-  }, [game.bag.length, showFeedback]);
+    showFeedback(game.bag.length > 0 ? t.rackRenewed : t.lettersShuffled, 'accent');
+  }, [game.bag.length, showFeedback, t.lettersShuffled, t.rackRenewed]);
 
   const executeWordReveal = useCallback(() => {
     const targetWord =
-      (activeWordId && !game.completedWordIds.includes(activeWordId)
+      (activeWordId && !game.completedWordIds.includes(activeWordId) && (board.wordMap[activeWordId]?.word.length ?? 0) >= 2
         ? board.wordMap[activeWordId]
-        : null) ?? puzzle.words.find((w) => !game.completedWordIds.includes(w.id));
+        : null) ?? puzzle.words.find((w) => w.word.length >= 2 && !game.completedWordIds.includes(w.id));
 
     if (!targetWord) return;
     const missingKeys = (board.wordCells[targetWord.id] ?? []).filter((k) => !game.lockedCells[k]);
@@ -773,17 +874,17 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     const nextAiRack = [...game.aiRack];
 
     const removeLetterFromPools = (ch: string) => {
-      let idx = nextPlayerRack.findIndex((t) => t.letter === ch);
+      let idx = nextPlayerRack.findIndex((tk) => tk.letter === ch);
       if (idx !== -1) {
         nextPlayerRack.splice(idx, 1);
         return;
       }
-      idx = nextBag.findIndex((t) => t.letter === ch);
+      idx = nextBag.findIndex((tk) => tk.letter === ch);
       if (idx !== -1) {
         nextBag.splice(idx, 1);
         return;
       }
-      idx = nextAiRack.findIndex((t) => t.letter === ch);
+      idx = nextAiRack.findIndex((tk) => tk.letter === ch);
       if (idx !== -1) nextAiRack.splice(idx, 1);
     };
 
@@ -800,6 +901,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     const newlyCompleted: PuzzleWord[] = [];
     for (const w of puzzle.words) {
       if (completedSet.has(w.id)) continue;
+      if (w.word.length < 2) continue;
       if (board.wordCells[w.id].every((k) => Boolean(nextLocked[k]))) {
         completedSet.add(w.id);
         newlyCompleted.push(w);
@@ -810,12 +912,33 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       onWordsLearned(newlyCompleted.filter((w) => !w.isPartial));
     }
 
-    const bonus = missingKeys.length + newlyCompleted.reduce((s, w) => s + w.word.length, 0);
+    const letterPts = missingKeys.length;
+    const wordPts = newlyCompleted.reduce((s, w) => s + w.word.length, 0);
+    const bonus = letterPts + wordPts;
     const isBoardFull = Object.keys(nextLocked).length >= board.letterCells.length;
+
+    setLastTurnBreakdown({
+      owner: 'player',
+      correctCount: letterPts,
+      wrongCount: 0,
+      letterPoints: letterPts,
+      wrongPenalty: 0,
+      bonusCellCount: 0,
+      bonusCellPoints: 0,
+      completedWords: newlyCompleted,
+      wordBonus: wordPts,
+      streakCount: game.playerStreak,
+      streakBonus: 0,
+      streakMultiplier: 1,
+      fullRackBonus: 0,
+      subtotalPositive: bonus,
+      doubleBoostApplied: false,
+      totalPoints: bonus,
+    });
 
     setCelebratingCellKeys(board.wordCells[targetWord.id]);
     window.setTimeout(() => setCelebratingCellKeys([]), 700);
-    showFeedback(`Mot « ${targetWord.word} » révélé (+${bonus} pts)`, 'accent');
+    showFeedback(fmt(t.wordRevealed, { word: targetWord.word, pts: bonus }), 'accent');
 
     setGame((prev) => ({
       ...prev,
@@ -830,7 +953,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       finished: isBoardFull,
       updatedAt: Date.now(),
     }));
-  }, [activeWordId, board, game, onWordsLearned, puzzle.words, showFeedback]);
+  }, [activeWordId, board, game, onWordsLearned, puzzle.words, showFeedback, t.wordRevealed]);
 
   const handleHintButton = () => {
     if (!isPlayerTurn) return;
@@ -874,7 +997,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       }
 
       setAiThinking(true);
-      // Merge any legacy aiRack tiles cleanly into bag so older saves migrate seamlessly
       const mergedBag = [...stateBeforeAi.bag, ...stateBeforeAi.aiRack];
       const aiMoves = computeAiMove(
         board,
@@ -894,16 +1016,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         return;
       }
 
-      // Wait 3 full seconds so the player can breathe and read the board before opponent glides tiles in!
-      const startDelay = 3000;
-      const flightMs = 460;
-      const stepDelay = 740;
+      const startDelay = 2000;
+      const flightMs = 420;
+      const stepDelay = 640;
       const placedKeys: string[] = [];
 
       aiMoves.forEach((move, idx) => {
         const launchAt = startDelay + idx * stepDelay;
 
-        // 1. Launch smooth gliding tile from opponent badge directly onto the target grid cell
         const launchTimer = window.setTimeout(() => {
           setAiTargetCellKey(move.cellKey);
           const targetEl = document.querySelector(`[data-cell-key="${move.cellKey}"]`) as HTMLElement | null;
@@ -911,7 +1031,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
           if (targetEl) {
             const targetRect = targetEl.getBoundingClientRect();
-            const size = Math.max(32, Math.round(targetRect.width));
+            const size = Math.max(24, Math.round(targetRect.width));
             const fromX = originRect
               ? originRect.left + originRect.width / 2 - size / 2
               : window.innerWidth * 0.65;
@@ -931,7 +1051,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               inFlight: false,
             });
 
-            // Trigger CSS glide on next animation frame
             window.requestAnimationFrame(() => {
               window.requestAnimationFrame(() => {
                 setFlyingAiTile((prev) => (prev && prev.id === fid ? { ...prev, inFlight: true } : prev));
@@ -941,7 +1060,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         }, launchAt);
         aiTimersRef.current.push(launchTimer);
 
-        // 2. Land the tile smoothly into the cell right as the glide finishes
         const landTimer = window.setTimeout(() => {
           playOpponentPlace();
           setFlyingAiTile(null);
@@ -972,17 +1090,15 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           stateBeforeAi.bonusCellKeys
         );
 
-        // Remove the exact letters placed by AI from mergedBag first (or playerRack in the very final cells)
-        // and refill playerRack up to 5 -> guarantees 100% exact multiset invariant & fair player hand!
         const nextBag = [...mergedBag];
         const nextPlayerRack = [...stateBeforeAi.playerRack];
         for (const placed of evalRes.correct) {
           const ch = placed.tile.letter;
-          const bIdx = nextBag.findIndex((t) => t.letter === ch);
+          const bIdx = nextBag.findIndex((tk) => tk.letter === ch);
           if (bIdx !== -1) {
             nextBag.splice(bIdx, 1);
           } else {
-            const pIdx = nextPlayerRack.findIndex((t) => t.letter === ch);
+            const pIdx = nextPlayerRack.findIndex((tk) => tk.letter === ch);
             if (pIdx !== -1) nextPlayerRack.splice(pIdx, 1);
           }
         }
@@ -998,23 +1114,25 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
         const aiCfg = DIFFICULTY_MODES[stateBeforeAi.difficultyMode];
         setAiScorePopKey((k) => k + 1);
-        // Launch smooth visible point orbs from AI's placed cells directly into AI's score pill!
         const aiBonusSet = new Set(stateBeforeAi.bonusCellKeys ?? []);
         const aiOrbItems = evalRes.correct.map((c) => ({
           cellKey: c.cellKey,
           label: aiBonusSet.has(c.cellKey) ? '+4' : '+1',
         }));
-        if (evalRes.breakdown.wordBonus > 0 && evalRes.correct.length > 0) {
-          aiOrbItems.push({
-            cellKey: evalRes.correct[evalRes.correct.length - 1].cellKey,
-            label: `+${evalRes.breakdown.wordBonus}`,
-          });
+        const lastAiKey = evalRes.correct[evalRes.correct.length - 1]?.cellKey;
+        if (lastAiKey) {
+          for (const w of evalRes.breakdown.completedWords) {
+            aiOrbItems.push({ cellKey: lastAiKey, label: `+${w.word.length}` });
+          }
+          if (evalRes.breakdown.fullRackBonus > 0) {
+            aiOrbItems.push({ cellKey: lastAiKey, label: `+${evalRes.breakdown.fullRackBonus}` });
+          }
         }
         launchPointOrbs(aiOrbItems, 'ai');
         showFeedback(
           `${aiCfg.aiName} +${evalRes.breakdown.totalPoints} pts${
             evalRes.breakdown.fullRackBonus > 0
-              ? ' • Main pleine'
+              ? ` · ${t.fullRack}`
               : evalRes.breakdown.bonusCellPoints > 0
                 ? ' (★)'
                 : ''
@@ -1022,7 +1140,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           'gold'
         );
 
-        // STRICT ALTERNATION: AI NEVER plays two turns in a row! Always returns turn to Player!
         const nextState: SavedGameState = {
           ...stateBeforeAi,
           lockedCells: evalRes.nextLocked,
@@ -1039,11 +1156,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
         setGame(nextState);
         setAiThinking(false);
-      }, startDelay + (aiMoves.length - 1) * stepDelay + flightMs + 350);
+      }, startDelay + (aiMoves.length - 1) * stepDelay + flightMs + 300);
 
       aiTimersRef.current.push(finishTimerId);
     },
-    [board, showFeedback]
+    [board, launchPointOrbs, showFeedback, t.fullRack]
   );
 
   useEffect(() => {
@@ -1068,7 +1185,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   };
 
   const handlePrimaryAction = () => {
-    if (!isPlayerTurn) return;
+    if (!isPlayerTurn || submittingRef.current) return;
 
     if (pendingCount === 0) {
       if (game.mode === 'duel') {
@@ -1077,6 +1194,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       }
       return;
     }
+
+    submittingRef.current = true;
+    setShowCluePopover(false);
+    setShowScorePopover(false);
 
     const placements: PlacementEntry[] = Object.entries(pendingMap).map(([key, tile]) => ({
       cellKey: key,
@@ -1092,10 +1213,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       game.playerRack.length,
       game.bonusCellKeys,
       game.playerStreak,
-      doublePointsActive,
-      noPenaltyActive
+      matchDouble,
+      matchShield
     );
 
+    const b = evalRes.breakdown;
+    setLastTurnBreakdown(b);
     setHintCellKey(null);
     setSelectedTileId(null);
     setRecentAiTurnKeys([]);
@@ -1107,39 +1230,45 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
     setPendingMap({});
 
-    // Launch smooth flying point orbs for BOTH positive points AND negative penalties (-1 per missed letter)!
+    // Launch smooth flying point orbs summing cleanly to the exact turn score
+    const mult = b.doubleBoostApplied ? 2 : 1;
     const bonusSet = new Set(game.bonusCellKeys ?? []);
     const playerOrbs: { cellKey: string; label: string; isPenalty?: boolean }[] = [];
     for (const c of evalRes.correct) {
       const base = bonusSet.has(c.cellKey) ? 4 : 1;
-      const val = evalRes.breakdown.doubleBoostApplied ? base * 2 : base;
-      playerOrbs.push({ cellKey: c.cellKey, label: `+${val}` });
+      playerOrbs.push({ cellKey: c.cellKey, label: `+${base * mult}` });
     }
-    if (evalRes.breakdown.wordBonus > 0 && evalRes.correct.length > 0) {
-      const wb = evalRes.breakdown.doubleBoostApplied
-        ? evalRes.breakdown.wordBonus * 2
-        : evalRes.breakdown.wordBonus;
-      playerOrbs.push({
-        cellKey: evalRes.correct[evalRes.correct.length - 1].cellKey,
-        label: `+${wb}`,
-      });
+    const lastCorrectKey = evalRes.correct[evalRes.correct.length - 1]?.cellKey;
+    if (lastCorrectKey) {
+      for (const w of b.completedWords) {
+        playerOrbs.push({ cellKey: lastCorrectKey, label: `+${w.word.length * mult}` });
+      }
+      if (b.fullRackBonus > 0) {
+        playerOrbs.push({ cellKey: lastCorrectKey, label: `+${b.fullRackBonus * mult}` });
+      }
+      if (b.streakBonus > 0) {
+        playerOrbs.push({ cellKey: lastCorrectKey, label: `🔥+${b.streakBonus * mult}` });
+      }
     }
     for (const w of evalRes.wrong) {
-      if (!noPenaltyActive) {
+      if (!matchShield) {
         playerOrbs.push({ cellKey: w.cellKey, label: '−1', isPenalty: true });
       }
     }
     launchPointOrbs(playerOrbs, 'player');
 
-    const nextPlayerScore = Math.max(0, game.playerScore + evalRes.breakdown.totalPoints);
+    const nextPlayerScore = Math.max(0, game.playerScore + b.totalPoints);
 
     if (evalRes.correct.length === 0) {
       playWrong();
       setScorePopKey((k) => k + 1);
       setConsecutiveWordsSolved(0);
-      const penText = `−${evalRes.breakdown.wrongPenalty} pt${evalRes.breakdown.wrongPenalty > 1 ? 's' : ''} (${evalRes.wrong.length} ratée${evalRes.wrong.length > 1 ? 's' : ''})`;
+      const missedWord = evalRes.wrong.length > 1 ? t.missedPlural : t.missedSingular;
+      const penText = matchShield
+        ? t.shieldBlocked
+        : `−${b.wrongPenalty} pt${b.wrongPenalty > 1 ? 's' : ''} (${evalRes.wrong.length} ${missedWord})`;
       if (game.mode === 'duel') {
-        showFeedback(`${penText} · Au tour de ${diffConfig.aiName}`, 'rose');
+        showFeedback(`${penText} · ${fmt(t.aiTurnNote, { name: diffConfig.aiName })}`, 'rose');
         setGame((prev) => ({
           ...prev,
           playerScore: nextPlayerScore,
@@ -1149,7 +1278,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           updatedAt: Date.now(),
         }));
       } else {
-        setGame((prev) => ({ ...prev, playerScore: nextPlayerScore, playerStreak: 0 }));
+        setGame((prev) => ({ ...prev, playerScore: nextPlayerScore, playerStreak: 0, updatedAt: Date.now() }));
         showFeedback(penText, 'rose');
       }
       return;
@@ -1159,13 +1288,13 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     window.setTimeout(() => setRecentScoredKeys([]), 1900);
 
     const nextStreak = evalRes.wrong.length === 0 ? game.playerStreak + 1 : 0;
-    setBestMatchStreak((b) => Math.max(b, nextStreak));
+    setBestMatchStreak((best) => Math.max(best, nextStreak));
 
     const isBoardFull = Object.keys(evalRes.nextLocked).length >= board.letterCells.length;
     setScorePopKey((k) => k + 1);
 
-    const realCompletedWords = evalRes.breakdown.completedWords.filter((w) => w.word.length >= 2);
-    const hasFullRack = evalRes.breakdown.fullRackBonus > 0;
+    const realCompletedWords = b.completedWords.filter((w) => w.word.length >= 2);
+    const hasFullRack = b.fullRackBonus > 0;
 
     if (realCompletedWords.length > 0 || hasFullRack) {
       const nextConsecutiveWords = consecutiveWordsSolved + realCompletedWords.length;
@@ -1177,10 +1306,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         window.setTimeout(() => setCelebratingCellKeys([]), 750);
       }
 
-      // Candy Crush–style Escalating Kinetic Non-Blocking Encouragement (1.8s, zero button, board stays readable!)
       if (!isBoardFull) {
         const comboRank =
-          nextConsecutiveWords >= 5 || evalRes.breakdown.totalPoints >= 20
+          nextConsecutiveWords >= 5 || b.totalPoints >= 24
             ? 5
             : nextConsecutiveWords === 4 || (realCompletedWords.length >= 2 && hasFullRack)
               ? 4
@@ -1193,7 +1321,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         if (comboRank >= 2) {
           playVictoryChant();
           confetti({
-            particleCount: comboRank >= 4 ? 65 : 38,
+            particleCount: comboRank >= 4 ? 60 : 34,
             spread: comboRank >= 4 ? 80 : 60,
             origin: { y: 0.52 },
             colors: ['#F59E0B', '#1D6F5A', '#45B08E', '#F97316', '#EC4899'],
@@ -1213,14 +1341,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           playWordComplete();
           showCandyBanner({
             word: t.goodJob,
-            subtitle: `+${evalRes.breakdown.totalPoints} pts`,
+            subtitle: `+${b.totalPoints} pts`,
             tier: 1,
           });
         }
       }
     } else {
       setConsecutiveWordsSolved(0);
-      if (evalRes.breakdown.bonusCellPoints > 0) {
+      if (b.bonusCellPoints > 0) {
         playBonusMagic();
       } else {
         playCorrect();
@@ -1228,23 +1356,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     }
 
     const usedIds = new Set(evalRes.correct.map((c) => c.tile.id));
-    const remainingRack = game.playerRack.filter((t) => !usedIds.has(t.id));
+    const remainingRack = game.playerRack.filter((tk) => !usedIds.has(tk.id));
     const refilled = refillRack(remainingRack, game.bag, 5);
 
-    const extras: string[] = [];
-    if (evalRes.breakdown.doubleBoostApplied) extras.push('×2');
-    if (evalRes.breakdown.bonusCellPoints > 0) extras.push(`★ +${evalRes.breakdown.bonusCellPoints}`);
-    if (evalRes.breakdown.completedWords.length > 0) {
-      extras.push(evalRes.breakdown.completedWords.map((w) => `« ${w.word} »`).join(', '));
-    }
-    if (evalRes.breakdown.wrongPenalty > 0) extras.push(`−${evalRes.breakdown.wrongPenalty} ratée${evalRes.breakdown.wrongPenalty > 1 ? 's' : ''}`);
-    if (evalRes.breakdown.fullRackBonus > 0) extras.push('Main pleine +5');
-
-    const sign = evalRes.breakdown.totalPoints >= 0 ? '+' : '−';
-    showFeedback(
-      `${sign}${Math.abs(evalRes.breakdown.totalPoints)} pts${extras.length ? ` · ${extras.join(' · ')}` : ''}`,
-      evalRes.breakdown.totalPoints < 0 ? 'rose' : 'accent'
-    );
+    showFeedback(buildBreakdownReceipt(b, t), b.totalPoints < 0 ? 'rose' : 'accent');
 
     const nextTurn = isBoardFull || game.mode === 'solo' ? 'player' : 'ai';
 
@@ -1257,9 +1372,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       bag: refilled.bag,
       playerScore: nextPlayerScore,
       playerStreak: nextStreak,
-      playerWordsCompleted: game.playerWordsCompleted + evalRes.breakdown.completedWords.length,
-      playerBestTurn: Math.max(game.playerBestTurn, Math.max(0, evalRes.breakdown.totalPoints)),
-      playerFullRacks: game.playerFullRacks + (evalRes.breakdown.fullRackBonus > 0 ? 1 : 0),
+      playerWordsCompleted: game.playerWordsCompleted + b.completedWords.length,
+      playerBestTurn: Math.max(game.playerBestTurn, Math.max(0, b.totalPoints)),
+      playerFullRacks: game.playerFullRacks + (b.fullRackBonus > 0 ? 1 : 0),
       turn: nextTurn,
       finished: isBoardFull,
       turnNumber: game.turnNumber + 1,
@@ -1271,12 +1386,18 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     stopAllSounds();
     aiTimersRef.current.forEach((id) => window.clearTimeout(id));
     aiTimersRef.current = [];
+    submittingRef.current = false;
     deleteGameSave(saveKey);
     finishedReportedRef.current = false;
+    setMatchDouble(false);
+    setMatchShield(false);
     setBestMatchStreak(0);
     setConsecutiveWordsSolved(0);
     setCandyBanner(null);
     setShowPatienceModal(false);
+    setShowCluePopover(false);
+    setShowScorePopover(false);
+    setLastTurnBreakdown(null);
     setPendingMap({});
     setSelectedTileId(null);
     setFocusedCellKey(null);
@@ -1286,7 +1407,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     setAiTargetCellKey(null);
     setFeedback(null);
     setAiThinking(false);
-    setGame(createNewGame(board, mode, difficultyMode, isDaily));
+    const fresh = createNewGame(board, mode, difficultyMode, isDaily, 0);
+    setDisplayPlayerScore(0);
+    setDisplayAiScore(0);
+    setGame(fresh);
   };
 
   const renderBoosterBadge = (count: number) => (
@@ -1295,7 +1419,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         backgroundColor:
           settings.isSubscribed || count > 0 ? 'var(--lx-accent)' : 'var(--lx-text-secondary)',
       }}
-      className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full text-white text-[9.5px] font-bold flex items-center justify-center shadow-xs"
+      className="absolute -top-0.5 -right-0.5 min-w-[17px] h-[17px] px-1 rounded-full text-white text-[9px] font-bold flex items-center justify-center shadow-xs"
     >
       {settings.isSubscribed ? (
         <InfinityIcon className="w-2.5 h-2.5" />
@@ -1307,41 +1431,47 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     </span>
   );
 
+  const hasActiveImage = Boolean(activeWord?.illustration);
+  const completedMultiCount = useMemo(
+    () => game.completedWordIds.filter((id) => (board.wordMap[id]?.word.length ?? 0) >= 2).length,
+    [board.wordMap, game.completedWordIds]
+  );
+
   return (
     <div
       style={{ backgroundColor: 'var(--lx-board-bg)', color: 'var(--lx-text)' }}
-      className="min-h-dvh flex flex-col pt-safe"
+      className="fixed inset-0 h-dvh w-full overflow-hidden flex flex-col pt-safe select-none"
     >
-      {/* Compact Game Header with Sculpted 3D Icons */}
-      <header className="w-full max-w-md mx-auto h-12 px-3 flex items-center justify-between">
+      {/* Compact Game Header */}
+      <header className="shrink-0 w-full max-w-md mx-auto h-10 px-3 flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => {
             playTap();
             onBackHome();
           }}
-          className="w-10 h-10 rounded-full game-btn-circle flex items-center justify-center cursor-pointer"
-          aria-label="Retour"
+          className="w-9 h-9 rounded-full game-btn-circle flex items-center justify-center shrink-0 cursor-pointer"
+          aria-label={t.back}
         >
-          <ArrowGameIcon dir="left" className="w-6 h-6" />
+          <ArrowGameIcon dir="left" className="w-5 h-5" />
         </button>
 
-        <div className="text-center leading-tight">
+        <div className="min-w-0 text-center leading-tight">
           <div className="flex items-center justify-center gap-1.5">
-            <h1 className="text-[18px] font-black tracking-tight">{puzzle.title}</h1>
-            {doublePointsActive && (
-              <span className="px-2 py-0.5 rounded-full game-btn-gold text-[10.5px] font-black">
+            <h1 className="text-[16px] font-black tracking-tight truncate">{puzzle.title}</h1>
+            {matchDouble && (
+              <span className="px-1.5 py-[1px] rounded-full game-btn-gold text-[10px] font-black shrink-0">
                 ×2
               </span>
             )}
-            {noPenaltyActive && (
-              <span className="px-2 py-0.5 rounded-full game-btn-emerald text-[10px] font-black">
+            {matchShield && (
+              <span className="px-1.5 py-[1px] rounded-full game-btn-emerald text-[10px] font-black shrink-0">
                 🛡
               </span>
             )}
           </div>
-          <p style={{ color: 'var(--lx-text-muted)' }} className="text-[11.5px] font-bold">
-            {diffConfig.shortLabel} · {puzzle.cols}×{puzzle.rows} · {settings.language.toUpperCase()}
+          <p style={{ color: 'var(--lx-text-muted)' }} className="text-[10.5px] font-bold truncate">
+            {localizedDiff.shortLabel} · {puzzle.cols}×{puzzle.rows} · {settings.language.toUpperCase()}
           </p>
         </div>
 
@@ -1351,40 +1481,49 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             playTap();
             onOpenSettings();
           }}
-          className="w-10 h-10 rounded-full game-btn-circle flex items-center justify-center cursor-pointer"
-          aria-label="Paramètres"
+          className="w-9 h-9 rounded-full game-btn-circle flex items-center justify-center shrink-0 cursor-pointer"
+          aria-label={t.settings}
         >
-          <SettingsGameIcon className="w-6 h-6" />
+          <SettingsGameIcon className="w-5 h-5" />
         </button>
       </header>
 
-      {/* Scoreboard (rolling counters + flying orb targets!) + 3-Star Progress Bar */}
-      <section className="w-full max-w-md mx-auto px-4 pt-0.5 pb-1.5 space-y-1.5">
-        <div className="flex items-center justify-center gap-2">
+      {/* Scoreboard + Glossy Striped 3-Star Progress Bar */}
+      <section className="relative shrink-0 w-full max-w-md mx-auto px-3 pt-0.5 pb-1 space-y-1">
+        <div className="flex items-center justify-center gap-1.5">
           {mode === 'duel' ? (
-            <div className="flex items-center gap-2 text-[14.5px]">
+            <div className="flex items-center gap-1.5 text-[13.5px]">
               <span
                 style={{ color: game.turn === 'player' ? 'var(--lx-text)' : 'var(--lx-text-muted)' }}
-                className="font-extrabold"
+                className="font-extrabold truncate max-w-[68px]"
               >
-                Vous
+                {t.you}
               </span>
-              <span
+              <button
+                type="button"
                 key={`ps-${scorePopKey}`}
                 ref={playerBadgeRef}
+                onClick={() => {
+                  playTap();
+                  setShowCluePopover(false);
+                  setShowScorePopover((v) => !v);
+                }}
+                aria-label={t.lastTurnTitle}
+                title={t.tapScoreHint}
                 style={{
                   backgroundColor: game.turn === 'player' ? 'var(--lx-accent-soft)' : 'var(--lx-surface-muted)',
                   color: game.turn === 'player' ? 'var(--lx-accent)' : 'var(--lx-text-secondary)',
                   border: game.turn === 'player' ? '2px solid var(--lx-accent-ring)' : '1.5px solid var(--lx-border)',
                 }}
-                className={`min-w-[54px] h-8 px-2.5 rounded-[10px] flex items-center justify-center text-[17px] font-black tabular-nums transition-all ${
+                className={`min-w-[54px] h-[30px] px-2 rounded-[9px] flex items-center justify-center gap-1 text-[16px] font-black tabular-nums cursor-pointer active:scale-95 transition-transform ${
                   scorePopKey > 0 ? 'animate-score-pop' : ''
                 }`}
               >
-                {displayPlayerScore}
-              </span>
-              <span style={{ color: 'var(--lx-text-muted)' }} className="text-[13px] font-bold">
-                vs
+                <span>{displayPlayerScore}</span>
+                {lastTurnBreakdown && <Info className="w-3 h-3 opacity-60 shrink-0" />}
+              </button>
+              <span style={{ color: 'var(--lx-text-muted)' }} className="text-[11.5px] font-bold">
+                {t.vs}
               </span>
               <span
                 key={`as-${aiScorePopKey}`}
@@ -1394,7 +1533,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                   color: game.turn === 'ai' ? 'var(--lx-gold)' : 'var(--lx-text-secondary)',
                   border: game.turn === 'ai' ? '2px solid var(--lx-gold)' : '1.5px solid var(--lx-border)',
                 }}
-                className={`min-w-[54px] h-8 px-2.5 rounded-[10px] flex items-center justify-center text-[17px] font-black tabular-nums transition-all ${
+                className={`min-w-[50px] h-[30px] px-2 rounded-[9px] flex items-center justify-center text-[16px] font-black tabular-nums transition-all ${
                   aiScorePopKey > 0 ? 'animate-score-pop' : ''
                 }`}
               >
@@ -1402,98 +1541,246 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               </span>
               <span
                 style={{ color: game.turn === 'ai' ? 'var(--lx-text)' : 'var(--lx-text-muted)' }}
-                className="font-extrabold"
+                className="font-extrabold truncate max-w-[68px]"
               >
                 {diffConfig.aiName}
               </span>
             </div>
           ) : (
-            <div style={{ color: 'var(--lx-text-secondary)' }} className="flex items-center gap-3 text-[14px] font-bold">
-              <span
+            <div style={{ color: 'var(--lx-text-secondary)' }} className="flex items-center gap-2.5 text-[13px] font-bold">
+              <button
+                type="button"
                 ref={playerBadgeRef}
+                onClick={() => {
+                  playTap();
+                  setShowCluePopover(false);
+                  setShowScorePopover((v) => !v);
+                }}
+                aria-label={t.lastTurnTitle}
                 style={{
                   backgroundColor: 'var(--lx-accent-soft)',
                   color: 'var(--lx-accent)',
                   border: '2px solid var(--lx-accent-ring)',
                 }}
-                className="px-3 py-0.5 rounded-[10px] text-[16px] font-black tabular-nums"
+                className="h-[30px] px-2.5 rounded-[9px] flex items-center gap-1 text-[15px] font-black tabular-nums cursor-pointer"
               >
-                {displayPlayerScore} pts
+                <span>{displayPlayerScore} pts</span>
+                {lastTurnBreakdown && <Info className="w-3 h-3 opacity-60" />}
+              </button>
+              <span>
+                {completedMultiCount}/{totalWords} {t.words}
               </span>
               <span>
-                {game.completedWordIds.length}/{totalWords} mots
+                {t.bag} : {game.bag.length}
               </span>
-              <span>Sac : {game.bag.length}</span>
             </div>
           )}
 
-          {currentMultiplier > 1 && (
+          {currentStreakBonus > 0 && (
             <span
               style={{ backgroundColor: 'var(--lx-gold-soft)', color: 'var(--lx-gold)' }}
-              className="inline-flex items-center gap-0.5 px-2.5 py-0.5 rounded-full text-[12px] font-black animate-tile-pop"
+              className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] font-black animate-tile-pop shrink-0"
             >
-              <FlameGameIcon className="w-4 h-4" />
-              <span>×{currentMultiplier}</span>
+              <FlameGameIcon className="w-3.5 h-3.5" />
+              <span>+{currentStreakBonus}</span>
             </span>
           )}
         </div>
 
-        {/* 3-Star Sculpted Progress Bar */}
-        <div className="max-w-[250px] mx-auto flex items-center gap-2">
-          <div
-            style={{ backgroundColor: 'var(--lx-surface-muted)', border: '1px solid var(--lx-border)' }}
-            className="flex-1 h-[7px] rounded-full overflow-hidden"
-          >
+        {/* Glossy Striped 3-Star Progress Bar */}
+        <div className="max-w-[244px] mx-auto flex items-center gap-2">
+          <div className="game-bar-track flex-1 h-[9px]">
             <div
-              style={{
-                width: `${starProgressPct}%`,
-                backgroundColor: earnedStars >= 3 ? 'var(--lx-gold)' : 'var(--lx-accent)',
-              }}
-              className="h-full rounded-full transition-all duration-300"
+              style={{ width: `${Math.max(starProgressPct > 0 ? 6 : 0, starProgressPct)}%` }}
+              className={`${
+                earnedStars >= 3 ? 'game-bar-fill-gold' : 'game-bar-fill-emerald'
+              } transition-[width] duration-300`}
             />
           </div>
           <div className="flex items-center gap-0.5 shrink-0">
             {[1, 2, 3].map((n) => (
-              <StarGameIcon key={n} className="w-4.5 h-4.5" active={earnedStars >= n} />
+              <StarGameIcon key={n} className="w-4 h-4" active={earnedStars >= n} />
             ))}
           </div>
         </div>
+
+        {/* Floating Last-Turn Score Breakdown Popover (overlay — never shifts grid) */}
+        {showScorePopover && (
+          <div
+            style={{ backgroundColor: 'var(--lx-surface)', border: '2px solid var(--lx-border)' }}
+            className="absolute left-1/2 -translate-x-1/2 top-full mt-1 z-40 w-[min(300px,calc(100%-24px))] rounded-[16px] p-3 shadow-xl space-y-2 animate-tile-pop"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[12.5px] font-black uppercase tracking-wide">{t.lastTurnTitle}</p>
+              <button
+                type="button"
+                onClick={() => setShowScorePopover(false)}
+                className="w-6 h-6 rounded-full flex items-center justify-center opacity-70 hover:opacity-100 cursor-pointer"
+                aria-label={t.close}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {!lastTurnBreakdown ? (
+              <p style={{ color: 'var(--lx-text-muted)' }} className="text-[12px] font-medium">
+                {t.noTurnYet}
+              </p>
+            ) : (
+              <div className="space-y-1 text-[12.5px] font-semibold">
+                {lastTurnBreakdown.correctCount > 0 && (
+                  <div className="flex justify-between">
+                    <span style={{ color: 'var(--lx-text-secondary)' }}>
+                      {lastTurnBreakdown.correctCount}{' '}
+                      {lastTurnBreakdown.correctCount > 1 ? t.letterPlural : t.letterSingular}
+                    </span>
+                    <span className="font-black tabular-nums text-[#1E7E5D]">
+                      +{lastTurnBreakdown.letterPoints}
+                    </span>
+                  </div>
+                )}
+                {lastTurnBreakdown.completedWords.map((w) => (
+                  <div key={w.id} className="flex justify-between">
+                    <span style={{ color: 'var(--lx-text-secondary)' }} className="truncate pr-2">
+                      « {w.word} »
+                    </span>
+                    <span className="font-black tabular-nums text-[#1E7E5D]">+{w.word.length}</span>
+                  </div>
+                ))}
+                {lastTurnBreakdown.bonusCellPoints > 0 && (
+                  <div className="flex justify-between">
+                    <span style={{ color: 'var(--lx-text-secondary)' }}>
+                      {t.bonusStarLabel} (×{lastTurnBreakdown.bonusCellCount})
+                    </span>
+                    <span className="font-black tabular-nums text-[#D4811B]">
+                      +{lastTurnBreakdown.bonusCellPoints}
+                    </span>
+                  </div>
+                )}
+                {lastTurnBreakdown.fullRackBonus > 0 && (
+                  <div className="flex justify-between">
+                    <span style={{ color: 'var(--lx-text-secondary)' }}>{t.fullRack}</span>
+                    <span className="font-black tabular-nums text-[#1E7E5D]">
+                      +{lastTurnBreakdown.fullRackBonus}
+                    </span>
+                  </div>
+                )}
+                {lastTurnBreakdown.streakBonus > 0 && (
+                  <div className="flex justify-between">
+                    <span style={{ color: 'var(--lx-text-secondary)' }}>
+                      {t.streakLabel} (×{lastTurnBreakdown.streakCount})
+                    </span>
+                    <span className="font-black tabular-nums text-[#D4811B]">
+                      +{lastTurnBreakdown.streakBonus}
+                    </span>
+                  </div>
+                )}
+                {lastTurnBreakdown.doubleBoostApplied && (
+                  <div className="flex justify-between">
+                    <span style={{ color: 'var(--lx-gold)' }} className="font-extrabold">
+                      {t.doubleBoostLabel}
+                    </span>
+                    <span className="font-black tabular-nums text-[#D4811B]">
+                      {lastTurnBreakdown.subtotalPositive} × 2 = {lastTurnBreakdown.subtotalPositive * 2}
+                    </span>
+                  </div>
+                )}
+                {lastTurnBreakdown.wrongPenalty > 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-[#DC2626]">
+                      {lastTurnBreakdown.wrongCount}{' '}
+                      {lastTurnBreakdown.wrongCount > 1 ? t.missedPlural : t.missedSingular}
+                    </span>
+                    <span className="font-black tabular-nums text-[#DC2626]">
+                      −{lastTurnBreakdown.wrongPenalty}
+                    </span>
+                  </div>
+                )}
+                {lastTurnBreakdown.wrongCount > 0 && lastTurnBreakdown.wrongPenalty === 0 && (
+                  <div className="text-[11.5px] font-bold text-[#1E7E5D]">{t.shieldBlocked}</div>
+                )}
+                <div
+                  style={{ borderTop: '1.5px solid var(--lx-border)' }}
+                  className="pt-1.5 mt-1 flex justify-between text-[13.5px] font-black"
+                >
+                  <span>Total</span>
+                  <span
+                    className={`tabular-nums ${
+                      lastTurnBreakdown.totalPoints < 0 ? 'text-[#DC2626]' : 'text-[#1E7E5D]'
+                    }`}
+                  >
+                    {lastTurnBreakdown.totalPoints >= 0 ? '+' : '−'}
+                    {Math.abs(lastTurnBreakdown.totalPoints)} pts
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </section>
 
-      {/* Focus Ribbon with Larger Legible Clue & Live Visual Slots */}
-      <section className="w-full max-w-md mx-auto px-3 pb-2">
+      {/* STRICT FIXED-HEIGHT Clue Ribbon (58px exact for BOTH image and text clues — 0px grid shift!) */}
+      <section className="relative shrink-0 w-full max-w-md mx-auto px-3 pb-1">
         <div
+          data-testid="clue-ribbon"
           style={{
             backgroundColor: 'var(--lx-surface)',
             border: '2px solid var(--lx-border)',
           }}
-          className="rounded-[14px] p-[4px] flex items-center gap-1"
+          className="h-[58px] rounded-[14px] px-[4px] flex items-center gap-1 overflow-hidden shadow-[0_2px_0_rgba(0,0,0,0.06)]"
         >
           <button
             type="button"
             onClick={() => handleCycleClue(-1)}
             className="w-8 h-8 rounded-[10px] flex items-center justify-center shrink-0 cursor-pointer active:scale-95"
-            aria-label="Indice précédent"
+            aria-label={t.prevClue}
           >
             <ArrowGameIcon dir="left" className="w-5 h-5" />
           </button>
 
-          <div className="flex-1 min-w-0 flex flex-col items-center justify-center gap-1 px-1">
-            <div className="flex items-center justify-center gap-2 max-w-full">
-              {activeWord?.illustration && (
+          <button
+            type="button"
+            onClick={() => {
+              if (!activeWord) return;
+              playTap();
+              setShowScorePopover(false);
+              setShowCluePopover((v) => !v);
+            }}
+            className="flex-1 min-w-0 h-[48px] flex items-center justify-center gap-2 px-1 overflow-hidden cursor-pointer text-left"
+          >
+            {hasActiveImage && activeWord?.illustration && (
+              <div
+                style={{
+                  backgroundColor: 'var(--lx-surface-muted)',
+                  border: '1.5px solid var(--lx-border)',
+                }}
+                className="w-[40px] h-[40px] rounded-[8px] p-[2px] flex items-center justify-center shrink-0 overflow-hidden"
+              >
                 <img
                   src={activeWord.illustration}
                   alt={activeWord.clue}
-                  className="w-6 h-6 object-contain shrink-0"
+                  className="w-full h-full object-contain pointer-events-none"
                 />
-              )}
-              <p className="text-[14px] font-extrabold truncate leading-tight">
-                {activeWord ? activeWord.clue : 'Touchez une case d’indice'}
-              </p>
-            </div>
+              </div>
+            )}
 
-            {activeWordSlots.length > 0 && (
-              <div className="flex items-center justify-center gap-[3px]">
+            <div
+              className={`min-w-0 flex flex-col justify-center gap-[4px] overflow-hidden ${
+                hasActiveImage ? 'flex-1 items-start' : 'w-full items-center'
+              }`}
+            >
+              <p
+                className={`text-[13px] font-extrabold truncate leading-[16px] h-[16px] w-full ${
+                  hasActiveImage ? 'text-left' : 'text-center'
+                }`}
+              >
+                {activeWord ? activeWord.clue : t.tapClueHint}
+              </p>
+
+              <div
+                className={`flex items-center gap-[2px] flex-nowrap h-[19px] w-full max-w-[236px] ${
+                  hasActiveImage ? 'justify-start' : 'justify-center'
+                }`}
+              >
                 {activeWordSlots.map((slot) => (
                   <span
                     key={slot.key}
@@ -1505,30 +1792,77 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                           : 'var(--lx-surface-muted)',
                       color: slot.isFocused ? '#FFFFFF' : 'var(--lx-text)',
                     }}
-                    className="w-[20px] h-[20px] rounded-[5px] text-[12px] font-black flex items-center justify-center leading-none"
+                    className={`flex-1 min-w-0 max-w-[20px] h-[18px] rounded-[4px] font-black flex items-center justify-center leading-none ${
+                      activeWordSlots.length >= 10 ? 'text-[9.5px]' : 'text-[11px]'
+                    }`}
                   >
                     {slot.letter || '·'}
                   </span>
                 ))}
               </div>
-            )}
-          </div>
+            </div>
+          </button>
 
           <button
             type="button"
             onClick={() => handleCycleClue(1)}
             className="w-8 h-8 rounded-[10px] flex items-center justify-center shrink-0 cursor-pointer active:scale-95"
-            aria-label="Indice suivant"
+            aria-label={t.nextClue}
           >
             <ArrowGameIcon dir="right" className="w-5 h-5" />
           </button>
         </div>
+
+        {/* Optional Floating Expanded Clue Preview (never pushes the grid!) */}
+        {showCluePopover && activeWord && (
+          <div
+            style={{ backgroundColor: 'var(--lx-surface)', border: '2px solid var(--lx-accent)' }}
+            className="absolute left-3 right-3 top-[62px] z-40 rounded-[16px] p-3 shadow-xl flex items-center gap-3 animate-tile-pop"
+          >
+            {activeWord.illustration && (
+              <div
+                style={{
+                  backgroundColor: 'var(--lx-surface-muted)',
+                  border: '1.5px solid var(--lx-border)',
+                }}
+                className="w-[72px] h-[72px] rounded-[12px] p-1.5 flex items-center justify-center shrink-0"
+              >
+                <img
+                  src={activeWord.illustration}
+                  alt={activeWord.clue}
+                  className="w-full h-full object-contain"
+                />
+              </div>
+            )}
+            <div className="flex-1 min-w-0">
+              <p className="text-[14.5px] font-extrabold leading-snug break-words">{activeWord.clue}</p>
+              <p style={{ color: 'var(--lx-text-muted)' }} className="text-[11.5px] font-bold mt-1">
+                {activeWord.word.length}{' '}
+                {activeWord.word.length > 1 ? t.letterPlural : t.letterSingular}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowCluePopover(false)}
+              className="w-7 h-7 rounded-full flex items-center justify-center shrink-0 opacity-70 hover:opacity-100 cursor-pointer"
+              aria-label={t.close}
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
       </section>
 
-      {/* Portrait Crossword Board */}
-      <main className="relative flex-1 flex flex-col items-center justify-center py-0.5">
+      {/* Flex-1 Measured Crossword Board Stage */}
+      <main
+        ref={boardStageRef}
+        className="relative flex-1 min-h-0 w-full flex items-center justify-center px-2 overflow-hidden"
+      >
         <CrosswordBoard
           board={board}
+          cellSize={cellSize}
+          lang={settings.language}
+          clueAriaPrefix={t.clueAria}
           bonusCellKeys={game.bonusCellKeys}
           lockedCells={game.lockedCells}
           pendingMap={pendingMap}
@@ -1551,7 +1885,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         {feedback && (
           <div
             key={feedback.id}
-            className="pointer-events-none absolute top-1 left-1/2 -translate-x-1/2 z-30 animate-chip-float"
+            className="pointer-events-none absolute top-1.5 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100%-24px)] animate-chip-float"
           >
             <div
               style={{
@@ -1562,7 +1896,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                       ? 'var(--lx-gold)'
                       : 'var(--lx-accent)',
               }}
-              className="px-3.5 py-1 rounded-full text-white text-[11.5px] font-semibold shadow-md whitespace-nowrap"
+              className="px-3 py-1 rounded-full text-white text-[11px] font-bold shadow-md truncate"
             >
               {feedback.text}
             </div>
@@ -1570,17 +1904,18 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         )}
       </main>
 
-      {/* Larger 5-Letter Sculpted 3D Rack */}
-      <section className="w-full max-w-md mx-auto px-4 pt-3 pb-2.5">
-        <div className="grid grid-cols-5 gap-2.5 max-w-[320px] mx-auto">
+      {/* Responsive 5-Letter Sculpted 3D Rack */}
+      <section className="shrink-0 w-full max-w-md mx-auto px-3 pt-1.5 pb-1.5">
+        <div className="flex items-center justify-center gap-2">
           {Array.from({ length: 5 }).map((_, idx) => {
             const tile = game.playerRack[idx];
+            const sizeCls = 'h-[clamp(44px,6.3dvh,55px)] w-[clamp(44px,6.3dvh,55px)] rounded-[10px]';
             if (!tile) {
               return (
                 <div
                   key={`empty-${idx}`}
                   style={{ backgroundColor: 'var(--lx-surface-muted)' }}
-                  className="aspect-square rounded-[11px] game-well-3d"
+                  className={`${sizeCls} game-well-3d`}
                 />
               );
             }
@@ -1596,9 +1931,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                     backgroundColor: 'var(--lx-surface-muted)',
                     border: '1.5px dashed var(--lx-border)',
                   }}
-                  className="aspect-square rounded-[11px] flex items-center justify-center"
+                  className={`${sizeCls} flex items-center justify-center`}
                 >
-                  <span style={{ color: 'var(--lx-text-muted)' }} className="text-[22px] font-black opacity-40">
+                  <span style={{ color: 'var(--lx-text-muted)' }} className="text-[20px] font-black opacity-40">
                     {tile.letter}
                   </span>
                 </div>
@@ -1612,7 +1947,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 disabled={!isPlayerTurn}
                 onClick={() => handleClickRackTile(tile)}
                 onPointerDown={(e) => startDrag(tile, 'rack', e)}
-                className={`aspect-square rounded-[11px] flex items-center justify-center text-[27px] font-black select-none touch-none transition-transform cursor-grab active:cursor-grabbing ${
+                className={`${sizeCls} flex items-center justify-center text-[clamp(21px,3.1dvh,26px)] font-black select-none touch-none transition-transform cursor-grab active:cursor-grabbing ${
                   isSelected ? 'lx-tile-selected -translate-y-1.5 scale-105' : 'lx-tile hover:-translate-y-0.5'
                 } ${isBeingDragged ? 'opacity-25 scale-95' : ''} ${
                   !isPlayerTurn ? 'opacity-55 cursor-not-allowed' : ''
@@ -1625,15 +1960,15 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         </div>
       </section>
 
-      {/* Harmonized 3D Sculpted Game Action Dock */}
+      {/* Compact Non-Clipping 3D Sculpted Game Action Dock */}
       <footer
         style={{
           backgroundColor: 'var(--lx-surface)',
           borderTop: '2px solid var(--lx-border)',
         }}
-        className="w-full"
+        className="shrink-0 w-full pb-safe"
       >
-        <div className="w-full max-w-md mx-auto px-3.5 py-3 flex items-start justify-between gap-2.5">
+        <div className="w-full max-w-md mx-auto px-3 pt-2 pb-1 flex items-start justify-between gap-2">
           {pendingCount > 0 ? (
             <button
               type="button"
@@ -1643,13 +1978,13 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 setPendingMap({});
                 setSelectedTileId(null);
               }}
-              className="flex flex-col items-center gap-1 cursor-pointer transition"
-              aria-label="Rappeler"
+              className="flex flex-col items-center gap-[3px] cursor-pointer transition min-w-[46px]"
+              aria-label={t.recall}
             >
-              <span className="w-12 h-12 rounded-full game-btn-circle flex items-center justify-center">
-                <RecallGameIcon className="w-7 h-7" />
+              <span className="w-11 h-11 rounded-full game-btn-circle flex items-center justify-center">
+                <RecallGameIcon className="w-6 h-6" />
               </span>
-              <span style={{ color: 'var(--lx-text-secondary)' }} className="text-[11px] font-extrabold leading-none">
+              <span style={{ color: 'var(--lx-text-secondary)' }} className="text-[10.5px] font-extrabold leading-none">
                 {t.recall}
               </span>
             </button>
@@ -1658,20 +1993,20 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               type="button"
               disabled={!isPlayerTurn}
               onClick={handleShuffleButton}
-              className="flex flex-col items-center gap-1 disabled:opacity-45 cursor-pointer transition"
+              className="flex flex-col items-center gap-[3px] disabled:opacity-45 cursor-pointer transition min-w-[46px]"
               aria-label={t.exchange}
             >
-              <span className="relative w-12 h-12 rounded-full game-btn-circle flex items-center justify-center">
-                <SwapGameIcon className="w-7 h-7" />
+              <span className="relative w-11 h-11 rounded-full game-btn-circle flex items-center justify-center">
+                <SwapGameIcon className="w-6 h-6" />
                 {renderBoosterBadge(settings.freeShuffles)}
               </span>
-              <span style={{ color: 'var(--lx-text-secondary)' }} className="text-[11px] font-extrabold leading-none">
+              <span style={{ color: 'var(--lx-text-secondary)' }} className="text-[10.5px] font-extrabold leading-none">
                 {t.exchange}
               </span>
             </button>
           )}
 
-          {/* Primary Action Button: Top pinned flush with side circles, 60px face + 6px 3D shadow = exact 66px height of side blocks! */}
+          {/* Primary Submit / Pass CTA */}
           <button
             type="button"
             disabled={!isPlayerTurn || (pendingCount === 0 && mode === 'solo')}
@@ -1679,10 +2014,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             style={{
               boxShadow:
                 pendingCount > 0 && isPlayerTurn
-                  ? '0 6px 0 #124E32, inset 0 2.5px 0 rgba(255,255,255,0.42), inset 0 -2px 0 rgba(0,0,0,0.16)'
-                  : '0 6px 0 #A89062, inset 0 2px 0 rgba(255,255,255,0.85)',
+                  ? '0 5px 0 #124E32, inset 0 2.5px 0 rgba(255,255,255,0.42), inset 0 -2px 0 rgba(0,0,0,0.16)'
+                  : '0 5px 0 #A89062, inset 0 2px 0 rgba(255,255,255,0.85)',
             }}
-            className={`flex-1 max-w-[180px] h-[60px] rounded-[16px] font-black text-[18px] tracking-tight flex items-center justify-center gap-2 cursor-pointer ${
+            className={`flex-1 max-w-[172px] h-[52px] rounded-[15px] font-black text-[17px] tracking-tight flex items-center justify-center gap-2 cursor-pointer ${
               pendingCount > 0 && isPlayerTurn
                 ? 'game-btn-emerald'
                 : mode === 'duel' && isPlayerTurn
@@ -1690,8 +2025,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                   : 'opacity-45 game-btn-cream cursor-not-allowed'
             }`}
           >
-            {pendingCount > 0 && isPlayerTurn && <CheckGameIcon className="w-5.5 h-5.5" />}
-            <span>
+            {pendingCount > 0 && isPlayerTurn && <CheckGameIcon className="w-5 h-5" />}
+            <span className="truncate px-1">
               {aiThinking
                 ? `${diffConfig.aiName}…`
                 : pendingCount > 0
@@ -1702,19 +2037,19 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             </span>
           </button>
 
-          <div className="flex items-start gap-2">
+          <div className="flex items-start gap-1.5">
             <button
               type="button"
               disabled={!isPlayerTurn}
               onClick={handleWordRevealButton}
-              className="flex flex-col items-center gap-1 disabled:opacity-45 cursor-pointer transition"
+              className="flex flex-col items-center gap-[3px] disabled:opacity-45 cursor-pointer transition min-w-[44px]"
               aria-label={t.wordBtn}
             >
-              <span className="relative w-12 h-12 rounded-full game-btn-circle flex items-center justify-center">
-                <WordGameIcon className="w-7 h-7" />
+              <span className="relative w-11 h-11 rounded-full game-btn-circle flex items-center justify-center">
+                <WordGameIcon className="w-6 h-6" />
                 {renderBoosterBadge(settings.freeWordReveals)}
               </span>
-              <span style={{ color: 'var(--lx-text-secondary)' }} className="text-[11px] font-extrabold leading-none">
+              <span style={{ color: 'var(--lx-text-secondary)' }} className="text-[10.5px] font-extrabold leading-none">
                 {t.wordBtn}
               </span>
             </button>
@@ -1723,30 +2058,28 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               type="button"
               disabled={!isPlayerTurn}
               onClick={handleHintButton}
-              className="flex flex-col items-center gap-1 disabled:opacity-45 cursor-pointer transition"
+              className="flex flex-col items-center gap-[3px] disabled:opacity-45 cursor-pointer transition min-w-[44px]"
               aria-label={t.hint}
             >
-              <span className="relative w-12 h-12 rounded-full game-btn-circle flex items-center justify-center">
-                <HintGameIcon className="w-7 h-7" />
+              <span className="relative w-11 h-11 rounded-full game-btn-circle flex items-center justify-center">
+                <HintGameIcon className="w-6 h-6" />
                 {renderBoosterBadge(settings.freeHints)}
               </span>
-              <span style={{ color: 'var(--lx-text-secondary)' }} className="text-[11px] font-extrabold leading-none">
+              <span style={{ color: 'var(--lx-text-secondary)' }} className="text-[10.5px] font-extrabold leading-none">
                 {t.hint}
               </span>
             </button>
           </div>
         </div>
-
-        <div className="pb-safe" />
       </footer>
 
       {/* Floating Magnified Drag Tile Ghost */}
       {drag && drag.active && (
         <div
-          className="pointer-events-none fixed z-50 w-14 h-14 rounded-xl lx-tile-selected flex items-center justify-center text-[28px] font-bold shadow-md"
+          className="pointer-events-none fixed z-50 w-13 h-13 rounded-xl lx-tile-selected flex items-center justify-center text-[26px] font-bold shadow-md"
           style={{
-            left: drag.x - 28,
-            top: drag.isTouch ? drag.y - 78 : drag.y - 36,
+            left: drag.x - 26,
+            top: drag.isTouch ? drag.y - 74 : drag.y - 34,
           }}
         >
           {drag.tile.letter}
@@ -1757,33 +2090,34 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       {flyingAiTile && (
         <div
           key={flyingAiTile.id}
-          className="pointer-events-none fixed left-0 top-0 z-50 rounded-[8px] lx-tile flex items-center justify-center font-bold shadow-md"
+          className="pointer-events-none fixed left-0 top-0 z-50 rounded-[7px] lx-tile flex items-center justify-center font-bold shadow-md"
           style={{
             width: `${flyingAiTile.size}px`,
             height: `${flyingAiTile.size}px`,
-            fontSize: `${Math.round(flyingAiTile.size * 0.56)}px`,
+            fontSize: `${Math.round(flyingAiTile.size * 0.54)}px`,
             borderColor: 'var(--lx-gold)',
             color: 'var(--lx-gold)',
             transform: flyingAiTile.inFlight
               ? `translate3d(${flyingAiTile.toX}px, ${flyingAiTile.toY}px, 0) scale(1)`
               : `translate3d(${flyingAiTile.fromX}px, ${flyingAiTile.fromY}px, 0) scale(1.18)`,
-            transition: 'transform 460ms cubic-bezier(0.22, 1, 0.36, 1)',
+            transition: 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1)',
           }}
         >
           {flyingAiTile.letter}
         </div>
       )}
 
-      {/* Patience Popup when clicking Passer (with Cancel option!) */}
+      {/* Patience Popup when clicking Pass */}
       {showPatienceModal && (
         <PatienceModal
+          lang={settings.language}
           aiName={diffConfig.aiName}
           onConfirm={handleConfirmPass}
           onCancel={() => setShowPatienceModal(false)}
         />
       )}
 
-      {/* Clean Unboxed Kinetic Combo Typography — board remains 100% readable behind it */}
+      {/* Kinetic Non-Blocking Combo Typography */}
       {candyBanner && !game.finished && (
         <div
           key={candyBanner.id}
@@ -1791,22 +2125,22 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         >
           <div
             style={{
-              backgroundColor: 'color-mix(in srgb, var(--lx-surface) 88%, transparent)',
-              border: '1px solid var(--lx-border)',
+              backgroundColor: 'color-mix(in srgb, var(--lx-surface) 90%, transparent)',
+              border: '1.5px solid var(--lx-border)',
             }}
-            className="px-5 py-2.5 rounded-[16px]"
+            className="px-5 py-2.5 rounded-[16px] shadow-md"
           >
             <p
               style={{
                 color: candyBanner.tier >= 3 ? 'var(--lx-gold)' : 'var(--lx-accent)',
               }}
-              className="text-[22px] font-bold tracking-tight leading-none whitespace-nowrap"
+              className="text-[22px] font-black tracking-tight leading-none whitespace-nowrap"
             >
               {candyBanner.word}
             </p>
             <p
               style={{ color: 'var(--lx-text-secondary)' }}
-              className="text-[12.5px] font-medium mt-1 whitespace-nowrap"
+              className="text-[12px] font-semibold mt-1 whitespace-nowrap"
             >
               {candyBanner.subtitle}
             </p>
@@ -1814,21 +2148,21 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         </div>
       )}
 
-      {/* Smooth Flying Point Orbs (+1 / +4 / -1) gliding directly from cells to Score Counter! */}
+      {/* Smooth Flying Point Orbs gliding directly to Score Counter */}
       {flyingOrbs.map((orb) => (
         <div
           key={orb.id}
-          className="pointer-events-none fixed left-0 top-0 z-[60] px-2 py-0.5 rounded-full font-black text-[13px] text-white shadow-md"
+          className="pointer-events-none fixed left-0 top-0 z-[60] px-2 py-0.5 rounded-full font-black text-[12px] text-white shadow-md whitespace-nowrap"
           style={{
             backgroundColor: orb.isPenalty
               ? '#DC2626'
               : orb.isAi
                 ? '#D4811B'
                 : '#1E7E5D',
-            border: '1.5px solid rgba(255,255,255,0.7)',
+            border: '1.5px solid rgba(255,255,255,0.75)',
             transform: orb.inFlight
               ? `translate3d(${orb.toX}px, ${orb.toY}px, 0) scale(0.85)`
-              : `translate3d(${orb.fromX}px, ${orb.fromY}px, 0) scale(1.18)`,
+              : `translate3d(${orb.fromX}px, ${orb.fromY}px, 0) scale(1.16)`,
             opacity: orb.inFlight ? 0.25 : 1,
             transition: 'transform 560ms cubic-bezier(0.22, 1, 0.36, 1), opacity 560ms ease-in',
           }}
@@ -1837,9 +2171,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         </div>
       ))}
 
-      {/* Exploding Bouquet Victory Summary */}
+      {/* Pro-Gamer Victory / Finish Summary */}
       {game.finished && (
         <VictoryModal
+          lang={settings.language}
           mode={game.mode}
           playerScore={game.playerScore}
           aiScore={game.aiScore}
@@ -1852,11 +2187,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           xpEarned={xpEarned}
           coinsEarned={coinsEarned}
           totalXpAfter={totalXpBefore + xpEarned}
-          consecutiveWins={
-            game.mode === 'solo' || game.playerScore > game.aiScore ? consecutiveWins + 1 : 0
-          }
+          consecutiveWins={isVictory ? consecutiveWins + 1 : 0}
           isDaily={isDaily}
-          hasNextPuzzle={true}
+          hasNextPuzzle={canUnlockNext}
           onReplay={handleReplay}
           onNextPuzzle={() => {
             stopAllSounds();

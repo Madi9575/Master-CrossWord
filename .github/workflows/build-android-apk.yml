@@ -39,18 +39,20 @@ jobs:
           fi
           npx cap sync android
 
-      - name: Generate Android launcher icons from Master CrossWord logo
+      - name: Verify Android launcher icons & branded splash assets
         run: |
-          sudo apt-get update -o Acquire::AllowInsecureRepositories=true || true; sudo apt-get install -y --no-install-recommends imagemagick
-          for spec in "mdpi:48" "hdpi:72" "xhdpi:96" "xxhdpi:144" "xxxhdpi:192"; do
-            dpi="${spec%%:*}"
-            size="${spec##*:}"
-            dir="android/app/src/main/res/mipmap-${dpi}"
-            mkdir -p "$dir"
-            convert public/app-icon-512.png -resize "${size}x${size}!" "$dir/ic_launcher.png"
-            convert public/app-icon-512.png -resize "${size}x${size}!" "$dir/ic_launcher_round.png"
-            convert public/app-icon-512.png -resize "${size}x${size}!" "$dir/ic_launcher_foreground.png"
-          done
+          if [ ! -f "android/app/src/main/res/drawable-nodpi/ic_splash_icon.png" ]; then
+            sudo apt-get update && sudo apt-get install -y imagemagick
+            for spec in "mdpi:48" "hdpi:72" "xhdpi:96" "xxhdpi:144" "xxxhdpi:192"; do
+              dpi="${spec%%:*}"
+              size="${spec##*:}"
+              dir="android/app/src/main/res/mipmap-${dpi}"
+              mkdir -p "$dir"
+              convert public/app-icon-512.png -resize "${size}x${size}!" "$dir/ic_launcher.png"
+              convert public/app-icon-512.png -resize "${size}x${size}!" "$dir/ic_launcher_round.png"
+              convert public/app-icon-512.png -resize "${size}x${size}!" "$dir/ic_launcher_foreground.png"
+            done
+          fi
 
       - name: Compile standalone offline Android APK
         run: |

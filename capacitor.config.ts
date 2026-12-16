@@ -9,11 +9,14 @@ const config: CapacitorConfig = {
   },
   plugins: {
     SplashScreen: {
-      launchShowDuration: 1200,
+      launchShowDuration: 350,
       launchAutoHide: true,
+      launchFadeOutDuration: 180,
       backgroundColor: '#123D2C',
       showSpinner: false,
-      androidScaleType: 'CENTER_INSIDE',
+      androidScaleType: 'CENTER_CROP',
+      splashFullScreen: true,
+      splashImmersive: false,
     },
   },
 };

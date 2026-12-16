@@ -9,10 +9,11 @@ import {
   type SavedGameState,
 } from './engine/gameLogic';
 import { generateCampaignPuzzle, generateDailyPuzzle } from './engine/puzzleGenerator';
-import { getStrings } from './i18n/translations';
+import { fmt, getStrings } from './i18n/translations';
 import { playGrandVictoryFanfare, setHapticsEnabled, setSoundEnabled, stopAllSounds } from './utils/sound';
 import {
   ACHIEVEMENTS,
+  defaultCountryForLang,
   getPlayerGrade,
   getTodayKey,
   hasCompletedOnboarding,
@@ -67,6 +68,14 @@ interface ActiveSession {
   extraBonusCells: number;
 }
 
+const THEME_BG_HEX: Record<AppTheme, string> = {
+  ivoire: '#F3EFE6',
+  brume: '#EEF2F7',
+  nuit: '#131918',
+};
+
+const SPLASH_EMERALD = '#123D2C';
+
 export function App() {
   const [account, setAccount] = useState<UserAccount>(() => loadActiveAccount());
   const [settings, setSettings] = useState<UserSettings>(() => loadSettings(loadActiveAccount().id));
@@ -75,7 +84,6 @@ export function App() {
     loadAllSaves(loadActiveAccount().id)
   );
 
-  // First-launch English language picker -> Account Sign-in / Guest mode!
   const [onboardingStep, setOnboardingStep] = useState<'language' | 'account' | null>(() =>
     hasCompletedOnboarding() ? null : 'language'
   );
@@ -84,14 +92,18 @@ export function App() {
   const [profileInitialSub, setProfileInitialSub] = useState<ProfileSubView>('menu');
   const [showSettings, setShowSettings] = useState(false);
   const [activeSession, setActiveSession] = useState<ActiveSession | null>(null);
+
+  // ALWAYS show the seamless emerald splash on launch — even on first launch before OnboardingFlow!
   const [splashState, setSplashState] = useState<{ subtitle: string; durationMs: number } | null>(
-    () =>
-      hasCompletedOnboarding()
-        ? {
-            subtitle: getStrings(loadSettings(loadActiveAccount().id).language).loadingGrids,
-            durationMs: 1450,
-          }
-        : null
+    () => {
+      const initialLang = hasCompletedOnboarding()
+        ? loadSettings(loadActiveAccount().id).language
+        : 'en';
+      return {
+        subtitle: getStrings(initialLang).loadingGrids,
+        durationMs: hasCompletedOnboarding() ? 1350 : 1200,
+      };
+    }
   );
 
   const [showRules, setShowRules] = useState(false);
@@ -120,6 +132,16 @@ export function App() {
     saveSettings(settings, account.id);
   }, [account.id, settings]);
 
+  // Keep native status-bar / viewport background seamlessly synchronized (emerald during splash/onboarding)
+  useEffect(() => {
+    const useEmerald = Boolean(splashState || onboardingStep);
+    const hex = useEmerald ? SPLASH_EMERALD : THEME_BG_HEX[settings.theme];
+    document.documentElement.style.backgroundColor = hex;
+    document.body.style.backgroundColor = hex;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', hex);
+  }, [onboardingStep, settings.theme, splashState]);
+
   useEffect(() => {
     const handler = (e: Event) => {
       e.preventDefault();
@@ -133,6 +155,22 @@ export function App() {
     setSettings((prev) => ({ ...prev, ...patch }));
   }, []);
 
+  const handleChangeLanguage = useCallback(
+    (language: DictionaryLang) => {
+      updateSettings({ language });
+      if (account.isGuest) {
+        const nextAccount: UserAccount = {
+          ...account,
+          username: getStrings(language).guestMode,
+          country: account.countryExplicit ? account.country : defaultCountryForLang(language),
+        };
+        saveActiveAccount(nextAccount);
+        setAccount(nextAccount);
+      }
+    },
+    [account, updateSettings]
+  );
+
   const handleCompleteOnboardingAccount = useCallback(
     (payload: AccountSignInPayload) => {
       const normalizedId = payload.isGuest
@@ -141,9 +179,10 @@ export function App() {
 
       const nextAccount: UserAccount = {
         id: normalizedId,
-        username: payload.username,
+        username: payload.isGuest ? getStrings(settings.language).guestMode : payload.username,
         email: payload.email,
-        country: payload.country,
+        country: payload.country || defaultCountryForLang(settings.language),
+        countryExplicit: payload.countryExplicit ?? !payload.isGuest,
         isGuest: payload.isGuest,
         createdAt: Date.now(),
       };
@@ -151,7 +190,6 @@ export function App() {
       saveActiveAccount(nextAccount);
       markOnboardingComplete();
 
-      // Load account-specific settings/stats while preserving the language just chosen in Step 1!
       const loadedSettings = loadSettings(nextAccount.id);
       const mergedSettings: UserSettings = { ...loadedSettings, language: settings.language };
       saveSettings(mergedSettings, nextAccount.id);
@@ -163,7 +201,7 @@ export function App() {
       setOnboardingStep(null);
       setSplashState({
         subtitle: getStrings(mergedSettings.language).loadingGrids,
-        durationMs: 1100,
+        durationMs: 950,
       });
     },
     [settings.language]
@@ -230,9 +268,10 @@ export function App() {
       );
       recordPuzzleWords(puzzle.words);
       const boosters = consumeArmedBoosters();
+      const locDiff = t.difficultyModes[settings.difficultyMode].shortLabel;
       setSplashState({
-        subtitle: `${t.puzzle} ${levelNumber} · ${DIFFICULTY_MODES[settings.difficultyMode].shortLabel}`,
-        durationMs: 850,
+        subtitle: `${t.puzzle} ${levelNumber} · ${locDiff}`,
+        durationMs: 750,
       });
       setActiveSession({
         puzzle,
@@ -241,7 +280,16 @@ export function App() {
         ...boosters,
       });
     },
-    [activeTier, consumeArmedBoosters, recordPuzzleWords, settings.difficultyMode, settings.language, stats.recentUsedWords, t.puzzle]
+    [
+      activeTier,
+      consumeArmedBoosters,
+      recordPuzzleWords,
+      settings.difficultyMode,
+      settings.language,
+      stats.recentUsedWords,
+      t.difficultyModes,
+      t.puzzle,
+    ]
   );
 
   const startDailyDate = useCallback(
@@ -257,7 +305,7 @@ export function App() {
       const boosters = consumeArmedBoosters();
       setSplashState({
         subtitle: `${t.dailyChallenge} · ${puzzle.title}`,
-        durationMs: 850,
+        durationMs: 750,
       });
       setActiveSession({
         puzzle,
@@ -267,6 +315,50 @@ export function App() {
       });
     },
     [activeTier, consumeArmedBoosters, recordPuzzleWords, settings.language, stats.recentUsedWords, t.dailyChallenge]
+  );
+
+  const handleClaimChapterChest = useCallback(
+    (chapterNumber: number) => {
+      const chapterEnd = chapterNumber * 5;
+      if (stats.campaignLevel <= chapterEnd) return;
+      if ((stats.claimedChapterChests ?? []).includes(chapterNumber)) return;
+
+      setStats((prev) => {
+        const claimed = prev.claimedChapterChests ?? [];
+        if (claimed.includes(chapterNumber)) return prev;
+        const next: PlayerStats = {
+          ...prev,
+          claimedChapterChests: [...claimed, chapterNumber],
+        };
+        saveStats(next, account.id);
+        return next;
+      });
+
+      setSettings((prev) => ({
+        ...prev,
+        coins: (prev.coins ?? 0) + 40,
+        freeHints: prev.freeHints + 1,
+      }));
+
+      setCelebrationQueue((q) => [
+        ...q,
+        {
+          kind: 'chest',
+          title: fmt(t.chestRewardTitle, { n: chapterNumber }),
+          subtitle: t.chestRewardSub,
+          rewardText: '+40',
+          targetSubView: 'none',
+        },
+      ]);
+      playGrandVictoryFanfare(true);
+      confetti({
+        particleCount: 70,
+        spread: 75,
+        origin: { y: 0.55 },
+        colors: ['#F5B025', '#249E66', '#FFE169', '#F97316'],
+      });
+    },
+    [account.id, stats.campaignLevel, stats.claimedChapterChests, t.chestRewardSub, t.chestRewardTitle]
   );
 
   const handleBackFromGame = useCallback(() => {
@@ -342,6 +434,8 @@ export function App() {
       playerScore: number;
       aiScore: number;
       won: boolean;
+      isDraw: boolean;
+      canUnlockNext: boolean;
       earnedStars: number;
       wordsCompletedByPlayer: number;
       lettersPlacedByPlayer: number;
@@ -367,13 +461,16 @@ export function App() {
             ? [...prev.dailyCompletedDates, dateKey]
             : prev.dailyCompletedDates;
 
+        // Enforce win_to_unlock: in Duel mode, player must win or draw to unlock the next level!
         const nextCampaignLevel =
-          result.campaignLevel !== undefined && result.campaignLevel >= prev.campaignLevel
+          result.campaignLevel !== undefined &&
+          result.canUnlockNext &&
+          result.campaignLevel >= prev.campaignLevel
             ? result.campaignLevel + 1
             : prev.campaignLevel;
 
         const nextConsecutiveWins = result.won ? (prev.consecutiveWins ?? 0) + 1 : 0;
-        const prevLangs = prev.languagesPlayed ?? ['fr'];
+        const prevLangs = prev.languagesPlayed ?? [settings.language];
         const nextLangs = prevLangs.includes(settings.language)
           ? prevLangs
           : [...prevLangs, settings.language];
@@ -397,15 +494,15 @@ export function App() {
           records: {
             ...prev.records,
             [result.puzzleId]: {
-              completed: true,
+              completed: Boolean(prevRec?.completed || result.canUnlockNext),
               wins: (prevRec?.wins ?? 0) + (result.won ? 1 : 0),
               bestScore: Math.max(prevRec?.bestScore ?? 0, result.playerScore),
+              bestStars: Math.max(prevRec?.bestStars ?? 0, result.earnedStars),
               lastPlayedAt: Date.now(),
             },
           },
         };
 
-        // Detect NEW GRADE UP!
         const nextGrade = getPlayerGrade(nextStats.totalXp).grade;
         if (nextGrade.rank > prevGrade.rank) {
           gradeBonusCoins = 100;
@@ -422,13 +519,13 @@ export function App() {
           });
         }
 
-        // Detect NEW ACHIEVEMENT UNLOCKED!
         for (const ach of ACHIEVEMENTS) {
           if (!prevUnlockedAchIds.has(ach.id) && ach.getValue(nextStats) >= ach.target) {
+            const loc = t.achievementItems[ach.id];
             newUnlocks.push({
               kind: 'achievement',
-              title: ach.title,
-              subtitle: ach.description,
+              title: loc?.title ?? ach.title,
+              subtitle: loc?.desc ?? ach.description,
               rewardText: `+${ach.xp} XP`,
               illustration: ach.illustration,
               targetSubView: 'achievements',
@@ -453,7 +550,7 @@ export function App() {
         }, 650);
       }
     },
-    [account.id, settings.language, t.grades, t.newGradeTitle]
+    [account.id, settings.language, t.achievementItems, t.grades, t.newGradeTitle]
   );
 
   const handleNextPuzzle = useCallback(() => {
@@ -490,21 +587,20 @@ export function App() {
     setShowInstall(false);
   };
 
-  // First-Launch Welcome Experience (English language picker -> Account Sign-in / Guest)
-  if (onboardingStep) {
-    return (
-      <OnboardingFlow
-        initialStep={onboardingStep}
-        currentLang={settings.language}
-        onSelectLanguage={(language: DictionaryLang) => updateSettings({ language })}
-        onCompleteAccount={handleCompleteOnboardingAccount}
-      />
-    );
-  }
-
   const activeCelebration = celebrationQueue[0] ?? null;
 
   const renderMainContent = () => {
+    if (onboardingStep) {
+      return (
+        <OnboardingFlow
+          initialStep={onboardingStep}
+          currentLang={settings.language}
+          onSelectLanguage={handleChangeLanguage}
+          onCompleteAccount={handleCompleteOnboardingAccount}
+        />
+      );
+    }
+
     if (showSettings) {
       return (
         <SettingsScreen
@@ -587,12 +683,17 @@ export function App() {
               setActiveTab('profile');
             }}
             onPlayCampaignLevel={startCampaignLevel}
+            onClaimChapterChest={handleClaimChapterChest}
             onPlayTodayDaily={() => startDailyDate(getTodayKey())}
           />
         )}
 
         {activeTab === 'daily' && (
-          <DailyCalendarScreen stats={stats} onPlayDailyDate={startDailyDate} />
+          <DailyCalendarScreen
+            lang={settings.language}
+            stats={stats}
+            onPlayDailyDate={startDailyDate}
+          />
         )}
 
         {activeTab === 'profile' && (
@@ -601,7 +702,7 @@ export function App() {
             account={account}
             settings={settings}
             stats={stats}
-            onChangeLanguage={(language: DictionaryLang) => updateSettings({ language })}
+            onChangeLanguage={handleChangeLanguage}
             onOpenLeaderboard={() => setShowLeaderboard(true)}
             onSwitchAccount={() => setOnboardingStep('account')}
             onOpenSettings={() => setShowSettings(true)}
@@ -624,19 +725,22 @@ export function App() {
     );
   };
 
+  const splashStrings = onboardingStep === 'language' ? getStrings('en') : t;
+
   return (
     <>
       {renderMainContent()}
 
       {splashState && (
         <SplashScreen
+          tagline={splashStrings.tagline}
+          loadingLabel={splashStrings.loading}
           subtitle={splashState.subtitle}
           durationMs={splashState.durationMs}
           onComplete={() => setSplashState(null)}
         />
       )}
 
-      {/* Grand Celebration Modal for New Grade / Achievement Unlock */}
       {activeCelebration && (
         <CelebrationUnlockModal
           unlock={activeCelebration}
@@ -646,6 +750,7 @@ export function App() {
           onViewRewards={() => {
             const sub = activeCelebration.targetSubView;
             setCelebrationQueue((q) => q.slice(1));
+            if (sub === 'none') return;
             stopAllSounds();
             setActiveSession(null);
             setShowSettings(false);
@@ -671,6 +776,7 @@ export function App() {
 
       {rewardGate && (
         <RewardGateSheet
+          lang={settings.language}
           kind={rewardGate.kind}
           onWatchAd={() => {
             const pending = rewardGate;
@@ -688,6 +794,7 @@ export function App() {
 
       {showShop && (
         <BoosterShopModal
+          lang={settings.language}
           coins={settings.coins ?? 0}
           freeHints={settings.freeHints}
           freeShuffles={settings.freeShuffles}
@@ -728,6 +835,7 @@ export function App() {
 
       {activeAd && (
         <RewardedAdModal
+          lang={settings.language}
           kind={activeAd.kind}
           onRewardEarned={() => {
             const cb = activeAd.onGranted;
@@ -740,15 +848,17 @@ export function App() {
 
       {showSubscription && (
         <SubscriptionModal
+          lang={settings.language}
           onSubscribe={handleSubscribe}
           onClose={() => setShowSubscription(false)}
         />
       )}
 
-      {showRules && <RulesModal onClose={() => setShowRules(false)} />}
+      {showRules && <RulesModal lang={settings.language} onClose={() => setShowRules(false)} />}
 
       {showInstall && (
         <InstallPwaModal
+          lang={settings.language}
           canPromptInstall={Boolean(installPrompt)}
           onTriggerInstall={handleTriggerInstall}
           onClose={() => setShowInstall(false)}

@@ -11,10 +11,13 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
+import type { DictionaryLang } from '../data/dictionaries';
 import type { GameMode } from '../engine/gameLogic';
+import { fmt, getStrings } from '../i18n/translations';
 import { getPlayerGrade, type SubscriptionPlan } from '../utils/storage';
 import {
   CheckGameIcon,
+  ChestGameIcon,
   CloseGameIcon,
   CoinIcon,
   FlameGameIcon,
@@ -38,12 +41,58 @@ export type ShopItemId =
   | 'strategist_pack'
   | 'grandmaster_pack';
 
+/** Shared folded 3D gaming ribbon banner (inspired by classic pro-gamer victory banners) */
+function FoldedRibbon({
+  label,
+  tone,
+}: {
+  label: string;
+  tone: 'emerald' | 'gold' | 'crimson';
+}) {
+  const ribbonCls =
+    tone === 'emerald'
+      ? 'victory-ribbon-emerald'
+      : tone === 'gold'
+        ? 'victory-ribbon-gold'
+        : 'victory-ribbon-crimson';
+  const tailColor =
+    tone === 'emerald' ? '#0F5234' : tone === 'gold' ? '#9A5506' : '#851B16';
+
+  return (
+    <div className="relative inline-flex items-center justify-center max-w-full">
+      {/* Left ribbon fold tail */}
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 22 36"
+        className="w-[18px] h-[30px] -mr-[7px] mt-[8px] shrink-0"
+        fill={tailColor}
+      >
+        <path d="M22 0H2L9 18L2 36H22V0Z" />
+      </svg>
+      <div
+        className={`relative z-10 px-6 py-2 rounded-[14px] text-[20px] sm:text-[22px] font-black tracking-tight uppercase leading-none whitespace-nowrap max-w-[260px] truncate ${ribbonCls}`}
+      >
+        {label}
+      </div>
+      {/* Right ribbon fold tail */}
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 22 36"
+        className="w-[18px] h-[30px] -ml-[7px] mt-[8px] shrink-0"
+        fill={tailColor}
+      >
+        <path d="M0 0H20L13 18L20 36H0V0Z" />
+      </svg>
+    </div>
+  );
+}
+
 /* -------------------------------------------------------------------------- */
-/*  0A. GRAND CELEBRATION UNLOCK MODAL (Grade Up / Achievement / Trophy!)     */
+/*  0A. GRAND CELEBRATION UNLOCK MODAL (Grade Up / Achievement / Chest!)      */
 /* -------------------------------------------------------------------------- */
 
 export interface CelebrationUnlock {
-  kind: 'grade' | 'achievement';
+  kind: 'grade' | 'achievement' | 'chest';
   title: string;
   subtitle: string;
   rewardText?: string;
@@ -51,7 +100,7 @@ export interface CelebrationUnlock {
   gemDark?: string;
   gemLight?: string;
   illustration?: string;
-  targetSubView: 'rewards' | 'achievements';
+  targetSubView: 'rewards' | 'achievements' | 'none';
 }
 
 interface CelebrationUnlockModalProps {
@@ -77,11 +126,24 @@ export const CelebrationUnlockModal: React.FC<CelebrationUnlockModalProps> = ({
         style={{
           backgroundColor: 'var(--lx-surface)',
           color: 'var(--lx-text)',
-          border: '2px solid var(--lx-gold)',
+          border: '2.5px solid var(--lx-gold)',
         }}
-        className="w-full max-w-sm rounded-[30px] shadow-lg overflow-hidden animate-sheet-up p-[20px] text-center space-y-4"
+        className="w-full max-w-sm rounded-[30px] shadow-xl overflow-visible animate-sheet-up p-[20px] pt-7 text-center space-y-4 relative"
       >
-        <div className="w-24 h-24 mx-auto flex items-center justify-center animate-bouquet-in">
+        <div className="flex justify-center -mt-12">
+          <FoldedRibbon label={congratsLabel} tone="gold" />
+        </div>
+
+        <div className="relative w-24 h-24 mx-auto flex items-center justify-center animate-bouquet-in">
+          <span className="pointer-events-none absolute -top-1 -left-2 text-[#F5B025] text-[16px] animate-twinkle">
+            ✦
+          </span>
+          <span
+            className="pointer-events-none absolute top-1 -right-2 text-[#F5B025] text-[13px] animate-twinkle"
+            style={{ animationDelay: '0.5s' }}
+          >
+            ✦
+          </span>
           {unlock.kind === 'grade' ? (
             <GemRankIcon
               className="w-24 h-24"
@@ -89,6 +151,8 @@ export const CelebrationUnlockModal: React.FC<CelebrationUnlockModalProps> = ({
               dark={unlock.gemDark}
               light={unlock.gemLight}
             />
+          ) : unlock.kind === 'chest' ? (
+            <ChestGameIcon className="w-24 h-24" />
           ) : unlock.illustration ? (
             <img src={unlock.illustration} alt={unlock.title} className="w-24 h-24 object-contain" />
           ) : (
@@ -97,23 +161,17 @@ export const CelebrationUnlockModal: React.FC<CelebrationUnlockModalProps> = ({
         </div>
 
         <div className="space-y-1.5">
-          <p
-            style={{ color: 'var(--lx-gold)' }}
-            className="text-[12.5px] font-black uppercase tracking-widest"
-          >
-            {congratsLabel}
-          </p>
-          <h2 className="text-[26px] font-black tracking-tight leading-tight">{unlock.title}</h2>
-          <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[14.5px] font-semibold">
+          <h2 className="text-[24px] font-black tracking-tight leading-tight">{unlock.title}</h2>
+          <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[14px] font-semibold leading-snug">
             {unlock.subtitle}
           </p>
           {unlock.rewardText && (
-            <div className="pt-1">
+            <div className="pt-1.5">
               <span
-                style={{ backgroundColor: 'var(--lx-gold-soft)', color: '#78350F' }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-[13.5px] font-black"
+                style={{ backgroundColor: 'var(--lx-gold-soft)', color: '#78350F', border: '1.5px solid #F3CF6D' }}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-[14px] font-black"
               >
-                <CoinIcon className="w-4.5 h-4.5" />
+                <CoinIcon className="w-5 h-5" />
                 <span>{unlock.rewardText}</span>
               </span>
             </div>
@@ -121,13 +179,15 @@ export const CelebrationUnlockModal: React.FC<CelebrationUnlockModalProps> = ({
         </div>
 
         <div className="space-y-2.5 pt-2">
-          <button
-            type="button"
-            onClick={onViewRewards}
-            className="w-full py-3.5 rounded-[12px] game-btn-gold font-black text-[15.5px] cursor-pointer"
-          >
-            {viewRewardsLabel}
-          </button>
+          {unlock.targetSubView !== 'none' && (
+            <button
+              type="button"
+              onClick={onViewRewards}
+              className="w-full py-3.5 rounded-[12px] game-btn-gold font-black text-[15.5px] cursor-pointer"
+            >
+              {viewRewardsLabel}
+            </button>
+          )}
           <button
             type="button"
             onClick={onKeepPlaying}
@@ -142,10 +202,11 @@ export const CelebrationUnlockModal: React.FC<CelebrationUnlockModalProps> = ({
 };
 
 /* -------------------------------------------------------------------------- */
-/*  0B. EXPANDED 3-TAB BOOSTER SHOP MODAL (9 items + Coins & Plus!)           */
+/*  0B. EXPANDED 3-TAB BOOSTER SHOP MODAL (Fully Localized)                   */
 /* -------------------------------------------------------------------------- */
 
 interface BoosterShopModalProps {
+  lang: DictionaryLang;
   coins: number;
   freeHints: number;
   freeShuffles: number;
@@ -166,6 +227,7 @@ interface BoosterShopModalProps {
 }
 
 export const BoosterShopModal: React.FC<BoosterShopModalProps> = ({
+  lang,
   coins,
   freeHints,
   freeShuffles,
@@ -184,6 +246,7 @@ export const BoosterShopModal: React.FC<BoosterShopModalProps> = ({
   onOpenSubscribe,
   onClose,
 }) => {
+  const t = getStrings(lang);
   const [tab, setTab] = useState<'boosters' | 'packs' | 'coins'>('boosters');
 
   const boosterItems: {
@@ -196,51 +259,51 @@ export const BoosterShopModal: React.FC<BoosterShopModalProps> = ({
   }[] = [
     {
       id: 'hints_3',
-      title: 'Pack 3 Indices',
-      desc: 'Place une lettre exacte sur la grille',
+      title: t.shopItems.hints_3.title,
+      desc: t.shopItems.hints_3.desc,
       cost: 45,
       icon: <HintGameIcon className="w-8 h-8" />,
-      stock: `Stock : ${freeHints}`,
+      stock: `${t.inStock} : ${freeHints}`,
     },
     {
       id: 'shuffles_3',
-      title: 'Pack 3 Échanges',
-      desc: 'Renouvelle immédiatement vos 5 tuiles',
+      title: t.shopItems.shuffles_3.title,
+      desc: t.shopItems.shuffles_3.desc,
       cost: 35,
       icon: <SwapGameIcon className="w-8 h-8" />,
-      stock: `Stock : ${freeShuffles}`,
+      stock: `${t.inStock} : ${freeShuffles}`,
     },
     {
       id: 'words_2',
-      title: 'Pack 2 Mots Complets',
-      desc: 'Dévoile un mot entier sur la grille',
+      title: t.shopItems.words_2.title,
+      desc: t.shopItems.words_2.desc,
       cost: 60,
       icon: <WordGameIcon className="w-8 h-8" />,
-      stock: `Stock : ${freeWordReveals}`,
+      stock: `${t.inStock} : ${freeWordReveals}`,
     },
     {
       id: 'double_points',
-      title: 'Booster Score ×2',
-      desc: 'Double tous vos points sur 1 partie',
+      title: t.shopItems.double_points.title,
+      desc: t.shopItems.double_points.desc,
       cost: 50,
       icon: <StarGameIcon className="w-8 h-8" active />,
-      stock: `Stock : ${doublePointsBoosts}`,
+      stock: `${t.inStock} : ${doublePointsBoosts}`,
     },
     {
       id: 'no_penalty_shield',
-      title: 'Bouclier Zéro Pénalité',
-      desc: 'Protège contre les −1 pt sur 1 partie',
+      title: t.shopItems.no_penalty_shield.title,
+      desc: t.shopItems.no_penalty_shield.desc,
       cost: 40,
       icon: <GemRankIcon className="w-8 h-8" color="#3B82F6" dark="#1D4ED8" light="#BFDBFE" />,
-      stock: `Stock : ${noPenaltyShields}`,
+      stock: `${t.inStock} : ${noPenaltyShields}`,
     },
     {
       id: 'bonus_radar',
-      title: 'Radar Bonus ★ (+2)',
-      desc: 'Ajoute 2 Cases Bonus ★ (+3) sur la grille',
+      title: t.shopItems.bonus_radar.title,
+      desc: t.shopItems.bonus_radar.desc,
       cost: 35,
       icon: <FlameGameIcon className="w-8 h-8" />,
-      stock: `Stock : ${bonusRadarBoosts}`,
+      stock: `${t.inStock} : ${bonusRadarBoosts}`,
     },
   ];
 
@@ -254,19 +317,25 @@ export const BoosterShopModal: React.FC<BoosterShopModalProps> = ({
   }[] = [
     {
       id: 'strategist_pack',
-      title: 'Coffre Stratège',
-      desc: '3 Indices + 3 Échanges + 2 Mots + 1 Score ×2',
+      title: t.shopItems.strategist_pack.title,
+      desc: t.shopItems.strategist_pack.desc,
       cost: 110,
       icon: <ShopGameIcon className="w-9 h-9" />,
-      badge: 'Économisez 40 %',
+      badge: t.shopItems.strategist_pack.badge,
     },
     {
       id: 'grandmaster_pack',
-      title: 'Coffre Grand Maître',
-      desc: '8 Indices + 6 Échanges + 5 Mots + 2 ×2 + 2 Boucliers',
+      title: t.shopItems.grandmaster_pack.title,
+      desc: t.shopItems.grandmaster_pack.desc,
       cost: 220,
-      icon: <img src="/illustrations/trophies/trophy-12.png" alt="Grand Maître" className="w-9 h-9 object-contain" />,
-      badge: 'Meilleure offre',
+      icon: (
+        <img
+          src="/illustrations/trophies/trophy-12.png"
+          alt={t.shopItems.grandmaster_pack.title}
+          className="w-9 h-9 object-contain"
+        />
+      ),
+      badge: t.shopItems.grandmaster_pack.badge,
     },
   ];
 
@@ -286,7 +355,7 @@ export const BoosterShopModal: React.FC<BoosterShopModalProps> = ({
         >
           <div className="flex items-center gap-2.5">
             <ShopGameIcon className="w-8 h-8" />
-            <h2 className="text-[20px] font-black tracking-tight">Boutique</h2>
+            <h2 className="text-[20px] font-black tracking-tight">{t.shop}</h2>
           </div>
 
           <div className="flex items-center gap-2">
@@ -298,7 +367,7 @@ export const BoosterShopModal: React.FC<BoosterShopModalProps> = ({
               type="button"
               onClick={onClose}
               className="w-9 h-9 rounded-[12px] game-btn-circle flex items-center justify-center cursor-pointer"
-              aria-label="Fermer"
+              aria-label={t.close}
             >
               <CloseGameIcon className="w-4.5 h-4.5" />
             </button>
@@ -316,18 +385,17 @@ export const BoosterShopModal: React.FC<BoosterShopModalProps> = ({
                 key={k}
                 type="button"
                 onClick={() => setTab(k)}
-                className={`py-2 rounded-[12px] text-[13px] font-black transition cursor-pointer ${
+                className={`py-2 px-1 rounded-[12px] text-[12.5px] font-black transition cursor-pointer truncate ${
                   tab === k ? 'game-btn-emerald' : 'opacity-70'
                 }`}
               >
-                {k === 'boosters' ? 'Boosters' : k === 'packs' ? 'Coffres' : 'Pièces & Plus'}
+                {k === 'boosters' ? t.shopTabBoosters : k === 'packs' ? t.shopTabPacks : t.shopTabCoins}
               </button>
             ))}
           </div>
         </div>
 
         <div className="p-[18px] space-y-3 overflow-y-auto">
-          {/* Quick-equip bar for owned match boosters */}
           {tab === 'boosters' && (doublePointsBoosts > 0 || noPenaltyShields > 0 || bonusRadarBoosts > 0) && (
             <div className="grid grid-cols-3 gap-2">
               {doublePointsBoosts > 0 && (
@@ -338,8 +406,12 @@ export const BoosterShopModal: React.FC<BoosterShopModalProps> = ({
                     doublePointsArmed ? 'game-btn-gold' : 'game-btn-cream'
                   }`}
                 >
-                  <div>Score ×2 ({doublePointsBoosts})</div>
-                  <div className="text-[10px] opacity-80">{doublePointsArmed ? 'Armé ✓' : 'Activer'}</div>
+                  <div className="truncate">
+                    {t.scoreX2Short} ({doublePointsBoosts})
+                  </div>
+                  <div className="text-[10px] opacity-80 truncate">
+                    {doublePointsArmed ? t.armedCheck : t.arm}
+                  </div>
                 </button>
               )}
               {noPenaltyShields > 0 && (
@@ -350,8 +422,12 @@ export const BoosterShopModal: React.FC<BoosterShopModalProps> = ({
                     noPenaltyArmed ? 'game-btn-gold' : 'game-btn-cream'
                   }`}
                 >
-                  <div>Bouclier ({noPenaltyShields})</div>
-                  <div className="text-[10px] opacity-80">{noPenaltyArmed ? 'Armé ✓' : 'Activer'}</div>
+                  <div className="truncate">
+                    {t.shieldShort} ({noPenaltyShields})
+                  </div>
+                  <div className="text-[10px] opacity-80 truncate">
+                    {noPenaltyArmed ? t.armedCheck : t.arm}
+                  </div>
                 </button>
               )}
               {bonusRadarBoosts > 0 && (
@@ -362,8 +438,12 @@ export const BoosterShopModal: React.FC<BoosterShopModalProps> = ({
                     bonusRadarArmed ? 'game-btn-gold' : 'game-btn-cream'
                   }`}
                 >
-                  <div>Radar ★ ({bonusRadarBoosts})</div>
-                  <div className="text-[10px] opacity-80">{bonusRadarArmed ? 'Armé ✓' : 'Activer'}</div>
+                  <div className="truncate">
+                    {t.radarShort} ({bonusRadarBoosts})
+                  </div>
+                  <div className="text-[10px] opacity-80 truncate">
+                    {bonusRadarArmed ? t.armedCheck : t.arm}
+                  </div>
                 </button>
               )}
             </div>
@@ -443,7 +523,7 @@ export const BoosterShopModal: React.FC<BoosterShopModalProps> = ({
                       }`}
                     >
                       <CoinIcon className="w-5 h-5" />
-                      <span>Débloquer pour {pack.cost} pièces</span>
+                      <span>{fmt(t.unlockForCoins, { cost: pack.cost })}</span>
                     </button>
                   </div>
                 );
@@ -456,22 +536,22 @@ export const BoosterShopModal: React.FC<BoosterShopModalProps> = ({
               <button
                 type="button"
                 onClick={onWatchAdForCoins}
-                className="w-full py-4 px-4 rounded-[14px] game-btn-emerald flex items-center justify-between cursor-pointer"
+                className="w-full py-4 px-4 rounded-[14px] game-btn-emerald flex items-center justify-between gap-2 cursor-pointer"
               >
-                <span className="flex items-center gap-2 text-[15px] font-black">
-                  <Play className="w-4.5 h-4.5 fill-current" />
-                  <span>Gagner +30 pièces (Pub 5 s)</span>
+                <span className="flex items-center gap-2 text-[14.5px] font-black text-left">
+                  <Play className="w-4.5 h-4.5 fill-current shrink-0" />
+                  <span>{t.earnCoinsAd}</span>
                 </span>
-                <CoinIcon className="w-7 h-7" />
+                <CoinIcon className="w-7 h-7 shrink-0" />
               </button>
 
               <button
                 type="button"
                 onClick={onOpenSubscribe}
-                className="w-full py-4 px-4 rounded-[14px] game-btn-gold text-[15px] font-black flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-4 px-4 rounded-[14px] game-btn-gold text-[14.5px] font-black flex items-center justify-center gap-2 cursor-pointer"
               >
-                <Crown className="w-5 h-5" />
-                <span>Passer à Master CrossWord Plus (∞)</span>
+                <Crown className="w-5 h-5 shrink-0" />
+                <span>{t.upgradePlusUnlimited}</span>
               </button>
             </div>
           )}
@@ -486,6 +566,7 @@ export const BoosterShopModal: React.FC<BoosterShopModalProps> = ({
 /* -------------------------------------------------------------------------- */
 
 interface RewardGateSheetProps {
+  lang: DictionaryLang;
   kind: RewardKind;
   onWatchAd: () => void;
   onOpenShop: () => void;
@@ -494,25 +575,18 @@ interface RewardGateSheetProps {
 }
 
 export const RewardGateSheet: React.FC<RewardGateSheetProps> = ({
+  lang,
   kind,
   onWatchAd,
   onOpenShop,
   onOpenSubscribe,
   onClose,
 }) => {
+  const t = getStrings(lang);
   const title =
-    kind === 'hint'
-      ? 'Besoin d’un indice ?'
-      : kind === 'word'
-        ? 'Révéler un mot entier ?'
-        : 'Échanger vos lettres ?';
-
+    kind === 'hint' ? t.gateHintTitle : kind === 'word' ? t.gateWordTitle : t.gateSwapTitle;
   const desc =
-    kind === 'hint'
-      ? 'Regardez une courte pub gratuite, achetez un pack avec vos pièces ou passez à Plus.'
-      : kind === 'word'
-        ? 'Dévoilez un mot complet grâce à une courte pub, vos pièces d’or ou l’abonnement Plus.'
-        : 'Renouvelez votre chevalet via une courte pub, vos pièces d’or ou l’abonnement Plus.';
+    kind === 'hint' ? t.gateHintDesc : kind === 'word' ? t.gateWordDesc : t.gateSwapDesc;
 
   const iconEl =
     kind === 'hint' ? (
@@ -539,7 +613,7 @@ export const RewardGateSheet: React.FC<RewardGateSheetProps> = ({
               type="button"
               onClick={onClose}
               className="w-9 h-9 rounded-[12px] game-btn-circle flex items-center justify-center cursor-pointer"
-              aria-label="Fermer"
+              aria-label={t.close}
             >
               <CloseGameIcon className="w-4.5 h-4.5" />
             </button>
@@ -558,10 +632,10 @@ export const RewardGateSheet: React.FC<RewardGateSheetProps> = ({
             <button
               type="button"
               onClick={onWatchAd}
-              className="w-full py-3.5 rounded-[12px] game-btn-emerald font-extrabold text-[15.5px] flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full py-3.5 rounded-[12px] game-btn-emerald font-extrabold text-[15px] flex items-center justify-center gap-2 cursor-pointer"
             >
-              <Play className="w-4 h-4 fill-current" />
-              <span>Regarder une publicité (Gratuit)</span>
+              <Play className="w-4 h-4 fill-current shrink-0" />
+              <span>{t.watchAdFree}</span>
             </button>
 
             <button
@@ -569,8 +643,8 @@ export const RewardGateSheet: React.FC<RewardGateSheetProps> = ({
               onClick={onOpenShop}
               className="w-full py-3.5 rounded-[12px] game-btn-gold font-extrabold text-[15px] flex items-center justify-center gap-2 cursor-pointer"
             >
-              <CoinIcon className="w-5 h-5" />
-              <span>Acheter dans la Boutique</span>
+              <CoinIcon className="w-5 h-5 shrink-0" />
+              <span>{t.buyInShop}</span>
             </button>
 
             <button
@@ -578,8 +652,8 @@ export const RewardGateSheet: React.FC<RewardGateSheetProps> = ({
               onClick={onOpenSubscribe}
               className="w-full py-3 rounded-[12px] game-btn-cream font-bold text-[14.5px] flex items-center justify-center gap-2 cursor-pointer"
             >
-              <Crown style={{ color: 'var(--lx-gold)' }} className="w-4 h-4" />
-              <span>Passer à Master CrossWord Plus</span>
+              <Crown style={{ color: 'var(--lx-gold)' }} className="w-4 h-4 shrink-0" />
+              <span>{t.goToPlus}</span>
             </button>
           </div>
         </div>
@@ -589,27 +663,30 @@ export const RewardGateSheet: React.FC<RewardGateSheetProps> = ({
 };
 
 /* -------------------------------------------------------------------------- */
-/*  2. REWARDED VIDEO AD MODAL (5-second countdown)                           */
+/*  2. REWARDED VIDEO AD MODAL (5-second countdown, +30 coins synced!)        */
 /* -------------------------------------------------------------------------- */
 
 interface RewardedAdModalProps {
+  lang: DictionaryLang;
   kind: RewardKind;
   onRewardEarned: () => void;
   onCancel: () => void;
 }
 
 export const RewardedAdModal: React.FC<RewardedAdModalProps> = ({
+  lang,
   kind,
   onRewardEarned,
   onCancel,
 }) => {
+  const t = getStrings(lang);
   const TOTAL = 5;
   const [secondsLeft, setSecondsLeft] = useState(TOTAL);
 
   useEffect(() => {
     if (secondsLeft <= 0) return;
-    const t = window.setTimeout(() => setSecondsLeft((s) => s - 1), 1000);
-    return () => window.clearTimeout(t);
+    const timer = window.setTimeout(() => setSecondsLeft((s) => s - 1), 1000);
+    return () => window.clearTimeout(timer);
   }, [secondsLeft]);
 
   const done = secondsLeft === 0;
@@ -619,8 +696,8 @@ export const RewardedAdModal: React.FC<RewardedAdModalProps> = ({
     <div className="fixed inset-0 z-50 bg-[#101413]/92 flex items-center justify-center p-4">
       <div className="w-full max-w-sm bg-[#1A201E] text-white rounded-[30px] overflow-hidden shadow-lg border border-white/15 animate-sheet-up">
         <div className="px-5 pt-4 pb-3 flex items-center justify-between border-b border-white/10">
-          <span className="px-2.5 py-0.5 rounded-full bg-white/10 text-[11px] font-bold text-white/80 tracking-wide">
-            PUBLICITÉ RÉCOMPENSÉE
+          <span className="px-2.5 py-0.5 rounded-full bg-white/10 text-[10.5px] font-bold text-white/80 tracking-wide uppercase">
+            {t.adBadge}
           </span>
           {done ? (
             <button
@@ -628,7 +705,7 @@ export const RewardedAdModal: React.FC<RewardedAdModalProps> = ({
               onClick={onRewardEarned}
               className="px-3 py-1 rounded-full bg-[#249A75] text-white text-[12px] font-bold cursor-pointer"
             >
-              Récupérer
+              {t.adClaim}
             </button>
           ) : (
             <button
@@ -636,7 +713,7 @@ export const RewardedAdModal: React.FC<RewardedAdModalProps> = ({
               onClick={onCancel}
               className="text-[12px] text-white/55 hover:text-white/85 font-semibold cursor-pointer"
             >
-              Annuler
+              {t.adCancel}
             </button>
           )}
         </div>
@@ -648,7 +725,7 @@ export const RewardedAdModal: React.FC<RewardedAdModalProps> = ({
             ) : (
               <img
                 src={kind === 'hint' ? '/illustrations/soleil.png' : '/illustrations/cadeau.png'}
-                alt="Récompense"
+                alt=""
                 className="w-full h-full object-contain"
               />
             )}
@@ -656,25 +733,25 @@ export const RewardedAdModal: React.FC<RewardedAdModalProps> = ({
 
           <div className="space-y-1">
             <p className="text-[19px] font-extrabold tracking-tight">
-              {done ? 'Récompense prête' : 'Publicité en cours…'}
+              {done ? t.adReady : t.adPlaying}
             </p>
             <p className="text-[13.5px] text-white/70 leading-relaxed">
               {done
                 ? kind === 'coins'
-                  ? '+25 pièces d’or débloquées.'
+                  ? t.adCoinsUnlocked
                   : kind === 'hint'
-                    ? 'Votre indice gratuit est débloqué.'
+                    ? t.adHintUnlocked
                     : kind === 'word'
-                      ? 'Votre révélation de mot est débloquée.'
-                      : 'Votre échange de lettres gratuit est débloqué.'
-                : `Récompense accordée dans ${secondsLeft} seconde${secondsLeft > 1 ? 's' : ''}.`}
+                      ? t.adWordUnlocked
+                      : t.adSwapUnlocked
+                : fmt(t.adWaitSeconds, { n: secondsLeft })}
             </p>
           </div>
 
-          <div className="w-full h-2 rounded-full bg-white/15 overflow-hidden">
+          <div className="game-bar-track-dark w-full h-[14px] p-[2px]">
             <div
-              className="h-full bg-[#43C984] transition-all duration-1000 ease-linear rounded-full"
-              style={{ width: `${progress}%` }}
+              className="game-bar-fill-emerald game-bar-animated transition-[width] duration-1000 ease-linear"
+              style={{ width: `${Math.max(8, progress)}%` }}
             />
           </div>
 
@@ -688,13 +765,13 @@ export const RewardedAdModal: React.FC<RewardedAdModalProps> = ({
           >
             {done
               ? kind === 'coins'
-                ? 'Récupérer +25 pièces'
+                ? t.adClaimCoinsBtn
                 : kind === 'hint'
-                  ? 'Utiliser mon indice'
+                  ? t.adUseHintBtn
                   : kind === 'word'
-                    ? 'Révéler le mot'
-                    : 'Échanger mes lettres'
-              : `Patientez ${secondsLeft} s…`}
+                    ? t.adRevealWordBtn
+                    : t.adSwapLettersBtn
+              : fmt(t.adPleaseWait, { n: secondsLeft })}
           </button>
         </div>
       </div>
@@ -707,11 +784,17 @@ export const RewardedAdModal: React.FC<RewardedAdModalProps> = ({
 /* -------------------------------------------------------------------------- */
 
 interface SubscriptionModalProps {
+  lang: DictionaryLang;
   onSubscribe: (plan: SubscriptionPlan) => void;
   onClose: () => void;
 }
 
-export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({ onSubscribe, onClose }) => {
+export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
+  lang,
+  onSubscribe,
+  onClose,
+}) => {
+  const t = getStrings(lang);
   const [plan, setPlan] = useState<SubscriptionPlan>('annual');
 
   return (
@@ -737,7 +820,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({ onSubscrib
               type="button"
               onClick={onClose}
               className="w-9 h-9 rounded-[12px] game-btn-circle flex items-center justify-center cursor-pointer"
-              aria-label="Fermer"
+              aria-label={t.close}
             >
               <CloseGameIcon className="w-4.5 h-4.5" />
             </button>
@@ -751,7 +834,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({ onSubscrib
             />
             <h2 className="text-[22px] font-black tracking-tight">Master CrossWord Plus</h2>
             <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[14px]">
-              Sans publicité, avec toutes les aides en illimité.
+              {t.plusSubtitle}
             </p>
           </div>
 
@@ -759,13 +842,8 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({ onSubscrib
             style={{ backgroundColor: 'var(--lx-bg)', border: '1.5px solid var(--lx-border)' }}
             className="rounded-[12px] p-4 space-y-2.5"
           >
-            {[
-              'Indices, Mots et Échanges illimités (∞)',
-              'Aucune publicité à l’écran',
-              'Accès complet aux 5 grands dictionnaires & 12 coupes',
-              'Bonus quotidien de pièces d’or doublé',
-            ].map((benefit) => (
-              <div key={benefit} className="flex items-center gap-2.5 text-[14.5px] font-semibold">
+            {t.plusBenefits.map((benefit) => (
+              <div key={benefit} className="flex items-center gap-2.5 text-[14px] font-semibold">
                 <CheckGameIcon className="w-5 h-5 shrink-0" />
                 <span>{benefit}</span>
               </div>
@@ -786,14 +864,14 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({ onSubscrib
                 style={{ backgroundColor: 'var(--lx-accent)' }}
                 className="absolute -top-2.5 right-3 px-2 py-0.5 rounded-full text-white text-[10.5px] font-extrabold"
               >
-                -50 %
+                {t.planSaveBadge}
               </span>
               <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[13px] font-bold">
-                Annuel
+                {t.planAnnual}
               </p>
               <p className="text-[20px] font-black mt-0.5">29,99 €</p>
               <p style={{ color: 'var(--lx-text-muted)' }} className="text-[11.5px] mt-0.5">
-                soit 2,50 € / mois
+                {t.planAnnualSub}
               </p>
             </button>
 
@@ -807,11 +885,11 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({ onSubscrib
               className="rounded-[12px] p-3.5 text-left transition cursor-pointer"
             >
               <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[13px] font-bold">
-                Mensuel
+                {t.planMonthly}
               </p>
               <p className="text-[20px] font-black mt-0.5">4,99 €</p>
               <p style={{ color: 'var(--lx-text-muted)' }} className="text-[11.5px] mt-0.5">
-                sans engagement
+                {t.planMonthlySub}
               </p>
             </button>
           </div>
@@ -820,10 +898,10 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({ onSubscrib
             <button
               type="button"
               onClick={() => onSubscribe(plan)}
-              className="w-full py-3.5 rounded-[12px] game-btn-emerald font-extrabold text-[15.5px] flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full py-3.5 rounded-[12px] game-btn-emerald font-extrabold text-[15px] flex items-center justify-center gap-2 cursor-pointer"
             >
-              <InfinityIcon className="w-5 h-5" />
-              <span>Essai gratuit 7 jours — Activer Plus</span>
+              <InfinityIcon className="w-5 h-5 shrink-0" />
+              <span>{t.plusCta}</span>
             </button>
 
             <div className="flex items-stretch justify-center gap-2.5 px-2">
@@ -836,12 +914,10 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({ onSubscrib
               >
                 <ShieldCheck className="w-6 h-6 stroke-[2.2]" />
               </div>
-              <div className="text-left flex flex-col justify-center leading-tight">
-                <p className="text-[12.5px] font-bold whitespace-nowrap">
-                  Paiement sécurisé via le Store
-                </p>
-                <p style={{ color: 'var(--lx-text-muted)' }} className="text-[11.5px] whitespace-nowrap mt-0.5">
-                  Sans engagement • Résiliable à tout moment
+              <div className="text-left flex flex-col justify-center leading-tight min-w-0">
+                <p className="text-[12.5px] font-bold truncate">{t.plusSecure}</p>
+                <p style={{ color: 'var(--lx-text-muted)' }} className="text-[11.5px] truncate mt-0.5">
+                  {t.plusCancelAnytime}
                 </p>
               </div>
             </div>
@@ -853,25 +929,25 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({ onSubscrib
 };
 
 /* -------------------------------------------------------------------------- */
-/*  4. PATIENCE MODAL (When Player Taps "Passer")                             */
+/*  4. PATIENCE MODAL (When Player Taps "Pass")                               */
 /* -------------------------------------------------------------------------- */
 
-const PATIENCE_MESSAGES = [
-  'La patience paie toujours : prendre du recul révèle souvent la meilleure ouverture au tour suivant.',
-  'Savoir passer son tour est une vraie stratégie. Laissez de nouvelles lettres éclairer la grille.',
-  'Chaque lettre posée par l’adversaire vous rapproche de votre prochain combo gagnant.',
-];
-
 interface PatienceModalProps {
+  lang: DictionaryLang;
   aiName: string;
   onConfirm: () => void;
   onCancel: () => void;
 }
 
-export const PatienceModal: React.FC<PatienceModalProps> = ({ aiName, onConfirm, onCancel }) => {
-  const [message] = useState(
-    () => PATIENCE_MESSAGES[Math.floor(Math.random() * PATIENCE_MESSAGES.length)]
-  );
+export const PatienceModal: React.FC<PatienceModalProps> = ({
+  lang,
+  aiName,
+  onConfirm,
+  onCancel,
+}) => {
+  const t = getStrings(lang);
+  const [quoteIdx] = useState(() => Math.floor(Math.random() * 3));
+  const message = t.patienceQuotes[quoteIdx] ?? t.patienceQuotes[0];
 
   return (
     <div
@@ -892,7 +968,7 @@ export const PatienceModal: React.FC<PatienceModalProps> = ({ aiName, onConfirm,
             type="button"
             onClick={onCancel}
             className="w-9 h-9 rounded-[12px] game-btn-circle flex items-center justify-center cursor-pointer"
-            aria-label="Revenir à mon tour"
+            aria-label={t.backToTurn}
           >
             <CloseGameIcon className="w-4.5 h-4.5" />
           </button>
@@ -902,12 +978,12 @@ export const PatienceModal: React.FC<PatienceModalProps> = ({ aiName, onConfirm,
           style={{ backgroundColor: 'var(--lx-accent-soft)' }}
           className="w-20 h-20 mx-auto rounded-full flex items-center justify-center p-3"
         >
-          <img src="/illustrations/lavande.png" alt="Patience" className="w-full h-full object-contain" />
+          <img src="/illustrations/lavande.png" alt="" className="w-full h-full object-contain" />
         </div>
 
         <div className="space-y-1.5 px-1">
-          <h2 className="text-[21px] font-black tracking-tight">La patience paie toujours</h2>
-          <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[14px] leading-relaxed">
+          <h2 className="text-[20px] font-black tracking-tight">{t.patienceTitle}</h2>
+          <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[13.5px] leading-relaxed">
             {message}
           </p>
         </div>
@@ -916,16 +992,16 @@ export const PatienceModal: React.FC<PatienceModalProps> = ({ aiName, onConfirm,
           <button
             type="button"
             onClick={onConfirm}
-            className="w-full py-3 rounded-[12px] game-btn-emerald font-extrabold text-[15.5px] cursor-pointer"
+            className="w-full py-3 rounded-[12px] game-btn-emerald font-extrabold text-[15px] cursor-pointer"
           >
-            Laisser jouer {aiName}
+            {fmt(t.letAiPlay, { name: aiName })}
           </button>
           <button
             type="button"
             onClick={onCancel}
             className="w-full py-3 rounded-[12px] game-btn-cream font-extrabold text-[14.5px] cursor-pointer"
           >
-            Revenir à mon tour
+            {t.backToTurn}
           </button>
         </div>
       </div>
@@ -934,10 +1010,14 @@ export const PatienceModal: React.FC<PatienceModalProps> = ({ aiName, onConfirm,
 };
 
 /* -------------------------------------------------------------------------- */
-/*  5. RULES MODAL                                                            */
+/*  5. RULES MODAL (Localized, updated exact integer scoring!)                */
 /* -------------------------------------------------------------------------- */
 
-export const RulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+export const RulesModal: React.FC<{ lang: DictionaryLang; onClose: () => void }> = ({
+  lang,
+  onClose,
+}) => {
+  const t = getStrings(lang);
   return (
     <div className="fixed inset-0 z-50 bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-4">
       <div
@@ -952,44 +1032,29 @@ export const RulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
           style={{ borderBottom: '1px solid var(--lx-border)' }}
           className="px-[18px] py-4 flex items-center justify-between"
         >
-          <h2 className="text-[20px] font-black">Règles du jeu</h2>
+          <h2 className="text-[20px] font-black">{t.rulesTitle}</h2>
           <button
             type="button"
             onClick={onClose}
             className="w-9 h-9 rounded-[12px] game-btn-circle flex items-center justify-center cursor-pointer"
+            aria-label={t.close}
           >
             <CloseGameIcon className="w-4.5 h-4.5" />
           </button>
         </div>
 
-        <div className="p-[18px] space-y-4 text-[14.5px] max-h-[70dvh] overflow-y-auto">
-          {[
-            {
-              n: '1',
-              title: 'Comptage mathématique précis',
-              body: '+1 pt par lettre juste, +3 pts sur une Case Bonus ★, bonus égal à la longueur de chaque mot terminé et +5 pts en Main pleine (5/5). Attention : chaque lettre mal placée retire −1 pt !',
-            },
-            {
-              n: '2',
-              title: 'Série de précision (×1.25 → ×2)',
-              body: 'Enchaînez les tours sans faute pour multiplier vos bonus de mots terminés jusqu’à ×2.',
-            },
-            {
-              n: '3',
-              title: 'Grades, Pièces d’or & Boutique',
-              body: 'Chaque partie vous rapporte des XP pour grimper parmi 8 Grades prestigieux et des pièces d’or pour acheter Indices, Échanges, Mots et Boosters ×2.',
-            },
-          ].map((step) => (
-            <div key={step.n} className="flex gap-3.5">
+        <div className="p-[18px] space-y-4 text-[14px] max-h-[70dvh] overflow-y-auto">
+          {t.rulesSteps.map((step, idx) => (
+            <div key={step.title} className="flex gap-3.5">
               <span
                 style={{ backgroundColor: 'var(--lx-accent-soft)', color: 'var(--lx-accent)' }}
                 className="w-8 h-8 rounded-full font-black text-[14px] flex items-center justify-center shrink-0"
               >
-                {step.n}
+                {idx + 1}
               </span>
               <div>
                 <p className="font-extrabold">{step.title}</p>
-                <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[13.5px] mt-0.5 leading-relaxed">
+                <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[13px] mt-0.5 leading-relaxed">
                   {step.body}
                 </p>
               </div>
@@ -1003,7 +1068,7 @@ export const RulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
             onClick={onClose}
             className="w-full py-3.5 rounded-[12px] game-btn-emerald font-extrabold text-[15.5px] cursor-pointer"
           >
-            C’est compris
+            {t.rulesGotIt}
           </button>
         </div>
       </div>
@@ -1012,10 +1077,11 @@ export const RulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 };
 
 /* -------------------------------------------------------------------------- */
-/*  6. VICTORY / SUMMARY MODAL (with Coins, Stars & Grade!)                   */
+/*  6. PRO-GAMER VICTORY / SUMMARY MODAL (Ribbon, Arched Stars, Glossy XP)    */
 /* -------------------------------------------------------------------------- */
 
 interface VictoryModalProps {
+  lang: DictionaryLang;
   mode: GameMode;
   playerScore: number;
   aiScore: number;
@@ -1037,6 +1103,7 @@ interface VictoryModalProps {
 }
 
 export const VictoryModal: React.FC<VictoryModalProps> = ({
+  lang,
   mode,
   playerScore,
   aiScore,
@@ -1056,69 +1123,95 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
   onNextPuzzle,
   onHome,
 }) => {
+  const t = getStrings(lang);
   const isDuel = mode === 'duel';
   const playerWon = !isDuel || playerScore > aiScore;
   const isDraw = isDuel && playerScore === aiScore;
   const gradeInfo = getPlayerGrade(totalXpAfter);
+  const localizedGradeTitle = t.grades[gradeInfo.grade.rank - 1] ?? gradeInfo.grade.title;
+
+  const ribbonTone: 'emerald' | 'gold' | 'crimson' = playerWon
+    ? 'emerald'
+    : isDraw
+      ? 'gold'
+      : 'crimson';
 
   const headline = !isDuel
-    ? 'Grille terminée'
+    ? t.boardDone
     : playerWon
-      ? 'Victoire'
+      ? t.victoryExcl
       : isDraw
-        ? 'Égalité'
-        : `${aiName} l’emporte`;
+        ? t.draw
+        : fmt(t.aiWins, { name: aiName });
 
   const motivation =
     consecutiveWins >= 2 && playerWon
-      ? `${consecutiveWins} victoires de suite — continuez sur cette lancée.`
+      ? fmt(t.winStreakNote, { n: consecutiveWins })
       : playerWon
-        ? 'Tous les mots ont été complétés.'
-        : 'Belle partie, prenez votre revanche sur la prochaine grille.';
+        ? t.victorySub
+        : isDraw
+          ? t.drawSub
+          : t.lossSub;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
       <div
         style={{
           backgroundColor: 'var(--lx-surface)',
           color: 'var(--lx-text)',
-          border: '2px solid var(--lx-border)',
+          border: `2.5px solid ${playerWon ? 'var(--lx-accent)' : isDraw ? 'var(--lx-gold)' : 'var(--lx-border)'}`,
         }}
-        className="w-full max-w-sm rounded-[30px] shadow-lg overflow-hidden animate-sheet-up"
+        className="w-full max-w-sm rounded-[30px] shadow-xl overflow-visible animate-sheet-up relative pt-5"
       >
-        <div className="px-[18px] pt-5 pb-3 text-center space-y-2">
-          <div className="w-24 h-24 mx-auto flex items-center justify-center">
-            <img
-              src="/illustrations/bouquet.png"
-              alt="Bouquet"
-              className="w-24 h-24 object-contain animate-bouquet-in"
-            />
+        {/* Overlapping 3D Folded Ribbon Header */}
+        <div className="flex justify-center -mt-11 px-2">
+          <FoldedRibbon label={headline} tone={ribbonTone} />
+        </div>
+
+        <div className="px-[18px] pt-3 pb-2 text-center space-y-2">
+          {/* Arched 3-Star Trophy Pedestal */}
+          <div className="flex items-end justify-center gap-2 pt-1">
+            {[1, 2, 3].map((n) => {
+              const active = earnedStars >= n;
+              const isCenter = n === 2;
+              return (
+                <div
+                  key={n}
+                  style={{
+                    backgroundColor: 'var(--lx-surface-muted)',
+                    border: '2px solid var(--lx-border)',
+                  }}
+                  className={`rounded-full flex items-center justify-center shadow-inner ${
+                    isCenter ? 'w-14 h-14 -translate-y-2' : 'w-11 h-11'
+                  }`}
+                >
+                  <div
+                    className={active ? 'animate-star-pop' : 'opacity-45'}
+                    style={active ? { animationDelay: `${(n - 1) * 140}ms` } : undefined}
+                  >
+                    <StarGameIcon className={isCenter ? 'w-10 h-10' : 'w-7 h-7'} active={active} />
+                  </div>
+                </div>
+              );
+            })}
           </div>
 
-          {/* 3 Sculpted 3D Stars */}
-          <div className="flex items-center justify-center gap-1.5">
-            {[1, 2, 3].map((n) => (
-              <StarGameIcon key={n} className="w-8 h-8" active={earnedStars >= n} />
-            ))}
-          </div>
-
-          <h2 className="text-[25px] font-black tracking-tight">{headline}</h2>
-          <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[13.5px] leading-snug">
+          <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[13px] font-semibold leading-snug px-2">
             {motivation}
           </p>
 
-          {/* Rewards Strip: Coins + XP + Grade */}
-          <div className="flex items-center justify-center gap-2 pt-1 flex-wrap">
+          {/* Rewards Strip: Coins + XP + Grade + Daily / Streak */}
+          <div className="flex items-center justify-center gap-1.5 pt-0.5 flex-wrap">
             <span
-              style={{ backgroundColor: 'var(--lx-gold-soft)', color: '#78350F' }}
-              className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[13px] font-black"
+              style={{ backgroundColor: 'var(--lx-gold-soft)', color: '#78350F', border: '1px solid #F3CF6D' }}
+              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[12.5px] font-black"
             >
-              <CoinIcon className="w-4.5 h-4.5" />
+              <CoinIcon className="w-4 h-4" />
               <span>+{coinsEarned}</span>
             </span>
             <span
               style={{ backgroundColor: 'var(--lx-accent-soft)', color: 'var(--lx-accent)' }}
-              className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[13px] font-extrabold"
+              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[12.5px] font-extrabold"
             >
               <GemRankIcon
                 className="w-4 h-4"
@@ -1127,31 +1220,46 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
                 light={gradeInfo.grade.gemLight}
               />
               <span>
-                +{xpEarned} XP · {gradeInfo.grade.title}
+                +{xpEarned} XP · {localizedGradeTitle}
               </span>
             </span>
             {isDaily && (
               <span
                 style={{ backgroundColor: 'var(--lx-gold-soft)', color: 'var(--lx-gold)' }}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[12px] font-bold"
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11.5px] font-bold"
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>Défi validé</span>
+                <span>{t.dailyValidated}</span>
               </span>
             )}
             {consecutiveWins >= 2 && playerWon && (
               <span
                 style={{ backgroundColor: 'var(--lx-gold-soft)', color: 'var(--lx-gold)' }}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[12px] font-bold"
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11.5px] font-bold"
               >
-                <FlameGameIcon className="w-4 h-4" />
-                <span>{consecutiveWins} de suite</span>
+                <FlameGameIcon className="w-3.5 h-3.5" />
+                <span>{fmt(t.streakBadge, { n: consecutiveWins })}</span>
               </span>
             )}
           </div>
+
+          {/* Glossy Striped Grade XP Progress Bar */}
+          <div className="max-w-[260px] mx-auto pt-1 space-y-1">
+            <div className="game-bar-track h-[10px]">
+              <div
+                style={{ width: `${Math.max(8, gradeInfo.progressPct)}%` }}
+                className="game-bar-fill-emerald transition-[width] duration-500"
+              />
+            </div>
+            <p style={{ color: 'var(--lx-text-muted)' }} className="text-[10.5px] font-bold">
+              {gradeInfo.nextGrade
+                ? `${gradeInfo.xpInGrade} / ${gradeInfo.xpNeeded} XP`
+                : t.maxGrade}
+            </p>
+          </div>
         </div>
 
-        <div className="px-[18px] pb-[18px] space-y-3.5">
+        <div className="px-[18px] pb-[18px] pt-1 space-y-3">
           {isDuel ? (
             <div className="grid grid-cols-2 gap-3">
               <div
@@ -1159,101 +1267,131 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
                   backgroundColor: playerWon ? 'var(--lx-accent-soft)' : 'var(--lx-bg)',
                   border: playerWon ? '2px solid var(--lx-accent)' : '1.5px solid var(--lx-border)',
                 }}
-                className="rounded-[12px] p-3 text-center"
+                className="rounded-[12px] p-2.5 text-center"
               >
-                <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[13px] font-bold">
-                  Vous
+                <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[12.5px] font-bold">
+                  {t.you}
                 </p>
-                <p className="text-[32px] font-black tabular-nums leading-tight mt-0.5">{playerScore}</p>
+                <p className="text-[30px] font-black tabular-nums leading-tight mt-0.5">{playerScore}</p>
               </div>
               <div
                 style={{
                   backgroundColor: !playerWon && !isDraw ? 'var(--lx-gold-soft)' : 'var(--lx-bg)',
                   border: !playerWon && !isDraw ? '2px solid var(--lx-gold)' : '1.5px solid var(--lx-border)',
                 }}
-                className="rounded-[12px] p-3 text-center"
+                className="rounded-[12px] p-2.5 text-center"
               >
-                <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[13px] font-bold">
+                <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[12.5px] font-bold">
                   {aiName}
                 </p>
-                <p className="text-[32px] font-black tabular-nums leading-tight mt-0.5">{aiScore}</p>
+                <p className="text-[30px] font-black tabular-nums leading-tight mt-0.5">{aiScore}</p>
               </div>
             </div>
           ) : (
             <div
               style={{ backgroundColor: 'var(--lx-accent-soft)', border: '2px solid var(--lx-accent-ring)' }}
-              className="rounded-[12px] p-3.5 text-center"
+              className="rounded-[12px] p-3 text-center"
             >
-              <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[13px] font-bold">
-                Score final
+              <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[12.5px] font-bold">
+                {t.finalScore}
               </p>
-              <p className="text-[36px] font-black tabular-nums">{playerScore} pts</p>
+              <p className="text-[34px] font-black tabular-nums">{playerScore} pts</p>
             </div>
           )}
 
           <div className="grid grid-cols-3 gap-2 text-center">
             <div
               style={{ backgroundColor: 'var(--lx-bg)', border: '1.5px solid var(--lx-border)' }}
-              className="rounded-[12px] py-2.5 px-1 flex flex-col items-center justify-center"
+              className="rounded-[12px] py-2 px-1 flex flex-col items-center justify-center"
             >
-              <p className="text-[17px] font-black leading-tight">
+              <p className="text-[16px] font-black leading-tight">
                 {wordsCompletedByPlayer}/{totalWords}
               </p>
-              <p style={{ color: 'var(--lx-text-muted)' }} className="text-[11px] font-semibold whitespace-nowrap mt-1">
-                Mots
+              <p style={{ color: 'var(--lx-text-muted)' }} className="text-[10.5px] font-semibold truncate w-full mt-0.5">
+                {t.wordsCap}
               </p>
             </div>
             <div
               style={{ backgroundColor: 'var(--lx-bg)', border: '1.5px solid var(--lx-border)' }}
-              className="rounded-[12px] py-2.5 px-1 flex flex-col items-center justify-center"
+              className="rounded-[12px] py-2 px-1 flex flex-col items-center justify-center"
             >
-              <p style={{ color: 'var(--lx-accent)' }} className="text-[17px] font-black leading-tight">
+              <p style={{ color: 'var(--lx-accent)' }} className="text-[16px] font-black leading-tight">
                 +{bestTurn}
               </p>
-              <p style={{ color: 'var(--lx-text-muted)' }} className="text-[11px] font-semibold whitespace-nowrap mt-1">
-                Meilleur tour
+              <p style={{ color: 'var(--lx-text-muted)' }} className="text-[10.5px] font-semibold truncate w-full mt-0.5">
+                {t.bestTurn}
               </p>
             </div>
             <div
               style={{ backgroundColor: 'var(--lx-bg)', border: '1.5px solid var(--lx-border)' }}
-              className="rounded-[12px] py-2.5 px-1 flex flex-col items-center justify-center"
+              className="rounded-[12px] py-2 px-1 flex flex-col items-center justify-center"
             >
-              <p className="text-[17px] font-black leading-tight">{fullRacks}</p>
-              <p style={{ color: 'var(--lx-text-muted)' }} className="text-[11px] font-semibold whitespace-nowrap mt-1">
-                Mains pleines
+              <p className="text-[16px] font-black leading-tight">{fullRacks}</p>
+              <p style={{ color: 'var(--lx-text-muted)' }} className="text-[10.5px] font-semibold truncate w-full mt-0.5">
+                {t.fullRacks}
               </p>
             </div>
           </div>
 
-          <div className="space-y-2.5 pt-1">
-            {hasNextPuzzle && (
-              <button
-                type="button"
-                onClick={onNextPuzzle}
-                className="w-full py-3.5 rounded-[12px] game-btn-emerald font-black text-[16px] flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <span>Grille suivante</span>
-                <ArrowRight className="w-5 h-5 stroke-[2.5]" />
-              </button>
+          {!hasNextPuzzle && isDuel && (
+            <p
+              style={{ backgroundColor: 'var(--lx-gold-soft)', color: '#78350F' }}
+              className="rounded-[10px] px-3 py-1.5 text-[11.5px] font-bold text-center"
+            >
+              {t.winToUnlockNote}
+            </p>
+          )}
+
+          <div className="space-y-2 pt-0.5">
+            {hasNextPuzzle ? (
+              <>
+                <button
+                  type="button"
+                  onClick={onNextPuzzle}
+                  className="w-full py-3.5 rounded-[12px] game-btn-emerald font-black text-[16px] flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <span>{t.nextGrid}</span>
+                  <ArrowRight className="w-5 h-5 stroke-[2.5]" />
+                </button>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={onReplay}
+                    className="py-2.5 rounded-[12px] game-btn-cream font-extrabold text-[14px] flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <RotateCcw className="w-4 h-4 stroke-[2.4]" />
+                    <span>{t.replay}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onHome}
+                    className="py-2.5 rounded-[12px] game-btn-cream font-extrabold text-[14px] flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Home className="w-4 h-4 stroke-[2.4]" />
+                    <span>{t.home}</span>
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={onReplay}
+                  className="w-full py-3.5 rounded-[12px] game-btn-emerald font-black text-[16px] flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <RotateCcw className="w-5 h-5 stroke-[2.5]" />
+                  <span>{t.replay}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onHome}
+                  className="w-full py-2.5 rounded-[12px] game-btn-cream font-extrabold text-[14px] flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Home className="w-4 h-4 stroke-[2.4]" />
+                  <span>{t.home}</span>
+                </button>
+              </>
             )}
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={onReplay}
-                className="py-3 rounded-[12px] game-btn-cream font-extrabold text-[14.5px] flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <RotateCcw className="w-4 h-4 stroke-[2.4]" />
-                <span>Rejouer</span>
-              </button>
-              <button
-                type="button"
-                onClick={onHome}
-                className="py-3 rounded-[12px] game-btn-cream font-extrabold text-[14.5px] flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Home className="w-4 h-4 stroke-[2.4]" />
-                <span>Accueil</span>
-              </button>
-            </div>
           </div>
         </div>
       </div>
@@ -1266,16 +1404,19 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
 /* -------------------------------------------------------------------------- */
 
 interface InstallPwaModalProps {
+  lang: DictionaryLang;
   canPromptInstall: boolean;
   onTriggerInstall: () => void;
   onClose: () => void;
 }
 
 export const InstallPwaModal: React.FC<InstallPwaModalProps> = ({
+  lang,
   canPromptInstall,
   onTriggerInstall,
   onClose,
 }) => {
+  const t = getStrings(lang);
   return (
     <div className="fixed inset-0 z-50 bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-4">
       <div
@@ -1290,11 +1431,12 @@ export const InstallPwaModal: React.FC<InstallPwaModalProps> = ({
           style={{ borderBottom: '1px solid var(--lx-border)' }}
           className="px-[18px] py-4 flex items-center justify-between"
         >
-          <h2 className="text-[20px] font-black">Installer Master CrossWord</h2>
+          <h2 className="text-[20px] font-black">{t.installTitle}</h2>
           <button
             type="button"
             onClick={onClose}
             className="w-9 h-9 rounded-[12px] game-btn-circle flex items-center justify-center cursor-pointer"
+            aria-label={t.close}
           >
             <CloseGameIcon className="w-4.5 h-4.5" />
           </button>
@@ -1302,7 +1444,7 @@ export const InstallPwaModal: React.FC<InstallPwaModalProps> = ({
 
         <div className="p-[18px] space-y-4 text-[14.5px]">
           <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[13.5px] leading-relaxed">
-            Ajoutez Master CrossWord sur votre écran d’accueil pour jouer en plein écran comme une vraie application iOS ou Android, même hors-ligne.
+            {t.installIntro}
           </p>
 
           {canPromptInstall && (
@@ -1312,7 +1454,7 @@ export const InstallPwaModal: React.FC<InstallPwaModalProps> = ({
               className="w-full py-3.5 rounded-[12px] game-btn-emerald font-extrabold text-[15.5px] flex items-center justify-center gap-2 cursor-pointer"
             >
               <Download className="w-4.5 h-4.5" />
-              <span>Installer maintenant</span>
+              <span>{t.installNow}</span>
             </button>
           )}
 
@@ -1320,15 +1462,14 @@ export const InstallPwaModal: React.FC<InstallPwaModalProps> = ({
             style={{ backgroundColor: 'var(--lx-bg)', border: '1.5px solid var(--lx-border)' }}
             className="rounded-[12px] p-4 space-y-1.5"
           >
-            <p className="font-bold">Sur iPhone / iPad (Safari)</p>
+            <p className="font-bold">{t.installIosTitle}</p>
             <ol style={{ color: 'var(--lx-text-secondary)' }} className="list-decimal list-inside space-y-1 text-[13.5px]">
               <li>
-                Touchez <strong>Partager</strong>{' '}
-                <Share style={{ color: 'var(--lx-accent)' }} className="inline w-4 h-4 -mt-0.5" /> en bas de l’écran.
+                {t.installIosStep1Before} <strong>{t.installIosShare}</strong>{' '}
+                <Share style={{ color: 'var(--lx-accent)' }} className="inline w-4 h-4 -mt-0.5" />{' '}
+                {t.installIosStep1After}
               </li>
-              <li>
-                Choisissez <strong>« Sur l’écran d’accueil »</strong> puis <strong>Ajouter</strong>.
-              </li>
+              <li>{t.installIosStep2}</li>
             </ol>
           </div>
 
@@ -1336,10 +1477,10 @@ export const InstallPwaModal: React.FC<InstallPwaModalProps> = ({
             style={{ backgroundColor: 'var(--lx-bg)', border: '1.5px solid var(--lx-border)' }}
             className="rounded-[12px] p-4 space-y-1.5"
           >
-            <p className="font-bold">Sur Android (Chrome)</p>
+            <p className="font-bold">{t.installAndroidTitle}</p>
             <ol style={{ color: 'var(--lx-text-secondary)' }} className="list-decimal list-inside space-y-1 text-[13.5px]">
-              <li>Touchez le menu <strong>⋮</strong> en haut à droite.</li>
-              <li>Choisissez <strong>« Installer l’application »</strong>.</li>
+              <li>{t.installAndroidStep1}</li>
+              <li>{t.installAndroidStep2}</li>
             </ol>
           </div>
         </div>
@@ -1350,7 +1491,7 @@ export const InstallPwaModal: React.FC<InstallPwaModalProps> = ({
             onClick={onClose}
             className="w-full py-3 rounded-[12px] game-btn-cream font-extrabold text-[14.5px] cursor-pointer"
           >
-            Fermer
+            {t.close}
           </button>
         </div>
       </div>

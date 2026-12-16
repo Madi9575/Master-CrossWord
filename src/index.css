@@ -126,20 +126,20 @@
   body,
   #root {
     height: 100%;
-    background-color: var(--lx-bg);
     color: var(--lx-text);
     font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Rounded', 'SF Pro Display', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
     -webkit-tap-highlight-color: transparent;
     -webkit-font-smoothing: antialiased;
     touch-action: manipulation;
+    overscroll-behavior: none;
   }
 }
 
 .pb-safe {
-  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  padding-bottom: max(0.65rem, env(safe-area-inset-bottom));
 }
 .pt-safe {
-  padding-top: max(1.85rem, env(safe-area-inset-top));
+  padding-top: max(1.35rem, env(safe-area-inset-top));
 }
 
 /* Tactile 3D sculpted game card used across Settings, Profile, Rewards & Achievements */
@@ -343,3 +343,217 @@
 .animate-bouquet-in { animation: bouquetIn 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 .animate-candy-banner { animation: candyBanner 1.75s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
 .animate-score-pop { animation: scorePop 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+/* ==========================================================================
+   PRO-GAMER GLOSSY STRIPED PROGRESS BARS (Master CrossWord Palette)
+   ========================================================================== */
+
+@keyframes stripeSlide {
+  0% { background-position: 0 0, 0 0; }
+  100% { background-position: 28px 0, 0 0; }
+}
+
+.game-bar-track {
+  position: relative;
+  background: var(--lx-surface-muted);
+  border: 1.5px solid var(--lx-border);
+  box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.14);
+  overflow: hidden;
+  border-radius: 9999px;
+}
+[data-theme='nuit'] .game-bar-track {
+  background: #141B19;
+  border-color: #2E3F39;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.55);
+}
+
+.game-bar-track-dark {
+  position: relative;
+  background: rgba(6, 24, 17, 0.72);
+  border: 2px solid #F3CF6D;
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.6), 0 3px 0 rgba(0, 0, 0, 0.3);
+  overflow: hidden;
+  border-radius: 9999px;
+}
+
+.game-bar-fill-emerald {
+  position: relative;
+  height: 100%;
+  border-radius: 9999px;
+  background-image:
+    repeating-linear-gradient(
+      -55deg,
+      rgba(255, 255, 255, 0.22) 0px,
+      rgba(255, 255, 255, 0.22) 7px,
+      transparent 7px,
+      transparent 14px
+    ),
+    linear-gradient(180deg, #52D993 0%, #249E66 55%, #167349 100%);
+  background-size: 28px 100%, 100% 100%;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.45), inset 0 -1.5px 0 rgba(0, 0, 0, 0.18);
+}
+
+.game-bar-fill-gold {
+  position: relative;
+  height: 100%;
+  border-radius: 9999px;
+  background-image:
+    repeating-linear-gradient(
+      -55deg,
+      rgba(255, 255, 255, 0.28) 0px,
+      rgba(255, 255, 255, 0.28) 7px,
+      transparent 7px,
+      transparent 14px
+    ),
+    linear-gradient(180deg, #FFE67D 0%, #F5A623 55%, #D97706 100%);
+  background-size: 28px 100%, 100% 100%;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.6), inset 0 -1.5px 0 rgba(120, 53, 15, 0.28);
+}
+
+.game-bar-animated {
+  animation: stripeSlide 0.9s linear infinite;
+}
+
+/* ==========================================================================
+   BRANDED BOTANICAL EMERALD SPLASH / ONBOARDING BACKDROP
+   ========================================================================== */
+
+.mc-emerald-backdrop {
+  background-color: #123D2C;
+  background-image:
+    radial-gradient(circle at 50% 38%, rgba(56, 146, 106, 0.42) 0%, rgba(18, 61, 44, 0.0) 56%, rgba(5, 22, 15, 0.62) 100%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.032) 0px,
+      rgba(255, 255, 255, 0.032) 54px,
+      transparent 54px,
+      transparent 108px
+    );
+}
+
+@keyframes floatSlow {
+  0%, 100% { transform: translateY(0px) rotate(0deg); }
+  50% { transform: translateY(-7px) rotate(1.5deg); }
+}
+
+@keyframes floatBubble {
+  0%, 100% { transform: translate(-50%, 0px); }
+  50% { transform: translate(-50%, -5px); }
+}
+
+@keyframes twinkle {
+  0%, 100% { opacity: 0.25; transform: scale(0.8); }
+  50% { opacity: 0.95; transform: scale(1.18); }
+}
+
+@keyframes nodePulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(36, 158, 102, 0.48), 0 7px 0 #124E32, inset 0 3px 0 rgba(255,255,255,0.48); }
+  60% { box-shadow: 0 0 0 13px rgba(36, 158, 102, 0), 0 7px 0 #124E32, inset 0 3px 0 rgba(255,255,255,0.48); }
+}
+
+@keyframes chestWiggle {
+  0%, 82%, 100% { transform: rotate(0deg) scale(1); }
+  86% { transform: rotate(-6deg) scale(1.06); }
+  90% { transform: rotate(6deg) scale(1.08); }
+  94% { transform: rotate(-4deg) scale(1.05); }
+  98% { transform: rotate(3deg) scale(1.02); }
+}
+
+@keyframes starPop {
+  0% { transform: scale(0) rotate(-25deg); opacity: 0; }
+  65% { transform: scale(1.22) rotate(6deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+
+.animate-float-slow { animation: floatSlow 3.6s ease-in-out infinite; }
+.animate-float-bubble { animation: floatBubble 1.9s ease-in-out infinite; }
+.animate-twinkle { animation: twinkle 2.4s ease-in-out infinite; }
+.animate-node-pulse { animation: nodePulse 2.1s ease-out infinite; }
+.animate-chest-wiggle { animation: chestWiggle 2.8s ease-in-out infinite; }
+.animate-star-pop { animation: starPop 0.48s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+/* ==========================================================================
+   JOURNEY MAP 3D STEPPING STONES (Duolingo / Fun Math inspired, MC palette)
+   ========================================================================== */
+
+.journey-node-done {
+  background: linear-gradient(180deg, #FFE67D 0%, #F5B025 56%, #D9820B 100%);
+  border: 2.5px solid #9A5506;
+  box-shadow: 0 6px 0 #8A4A05, 0 9px 14px rgba(120, 60, 5, 0.2), inset 0 3px 0 rgba(255, 255, 255, 0.65);
+  color: #4A2502;
+  transition: transform 90ms ease, box-shadow 90ms ease;
+}
+.journey-node-done:active {
+  transform: translateY(3px);
+  box-shadow: 0 3px 0 #8A4A05, inset 0 2px 0 rgba(255, 255, 255, 0.55);
+}
+
+.journey-node-current {
+  background: linear-gradient(180deg, #4FD690 0%, #249E66 52%, #18754A 100%);
+  border: 3px solid #104B30;
+  color: #FFFFFF;
+  text-shadow: 0 2px 0 rgba(10, 48, 28, 0.5);
+  transition: transform 90ms ease;
+}
+.journey-node-current:active {
+  transform: translateY(3px);
+}
+
+.journey-node-locked {
+  background: linear-gradient(180deg, #EAE4D7 0%, #DCD4C3 100%);
+  border: 2.5px solid #C2B8A3;
+  box-shadow: 0 5px 0 #ABA08A, inset 0 2px 0 rgba(255, 255, 255, 0.65);
+  color: #857D6C;
+}
+[data-theme='brume'] .journey-node-locked {
+  background: linear-gradient(180deg, #E2E9F2 0%, #D1DCE9 100%);
+  border-color: #B4C3D4;
+  box-shadow: 0 5px 0 #95A7BC, inset 0 2px 0 rgba(255, 255, 255, 0.65);
+  color: #6E8094;
+}
+[data-theme='nuit'] .journey-node-locked {
+  background: linear-gradient(180deg, #27332F 0%, #1C2623 100%);
+  border-color: #394A44;
+  box-shadow: 0 5px 0 #0E1412, inset 0 2px 0 rgba(255, 255, 255, 0.08);
+  color: #6B7D76;
+}
+
+.journey-chapter-banner {
+  background: linear-gradient(180deg, #22644B 0%, #164835 100%);
+  border: 2px solid #0E3124;
+  box-shadow: 0 5px 0 #0D2D21, inset 0 2px 0 rgba(255, 255, 255, 0.2);
+  color: #F8F4EA;
+}
+[data-theme='brume'] .journey-chapter-banner {
+  background: linear-gradient(180deg, #2A6393 0%, #1B466B 100%);
+  border-color: #13314B;
+  box-shadow: 0 5px 0 #102B42, inset 0 2px 0 rgba(255, 255, 255, 0.22);
+}
+[data-theme='nuit'] .journey-chapter-banner {
+  background: linear-gradient(180deg, #225442 0%, #15382C 100%);
+  border-color: #2F7159;
+  box-shadow: 0 5px 0 #0A1B15, inset 0 2px 0 rgba(255, 255, 255, 0.14);
+}
+
+/* Folded 3D Victory Ribbon Banner */
+.victory-ribbon-emerald {
+  background: linear-gradient(180deg, #43C984 0%, #1E8A58 58%, #156A43 100%);
+  border: 2.5px solid #0E4A2E;
+  box-shadow: 0 4px 0 #0B3A24, inset 0 2.5px 0 rgba(255, 255, 255, 0.42);
+  color: #FFFDF5;
+  text-shadow: 0 2px 0 rgba(10, 48, 28, 0.65);
+}
+.victory-ribbon-gold {
+  background: linear-gradient(180deg, #FFE169 0%, #F5A623 58%, #D47A08 100%);
+  border: 2.5px solid #8A4A05;
+  box-shadow: 0 4px 0 #6E3A03, inset 0 2.5px 0 rgba(255, 255, 255, 0.58);
+  color: #4A2202;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+.victory-ribbon-crimson {
+  background: linear-gradient(180deg, #FF7A70 0%, #DC3F37 58%, #B22821 100%);
+  border: 2.5px solid #741612;
+  box-shadow: 0 4px 0 #5C110E, inset 0 2.5px 0 rgba(255, 255, 255, 0.38);
+  color: #FFFDF5;
+  text-shadow: 0 2px 0 rgba(90, 14, 10, 0.65);
+}

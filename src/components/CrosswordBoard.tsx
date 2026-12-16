@@ -1,10 +1,14 @@
 import React from 'react';
 import type { ArrowDirection, PuzzleWord } from '../data/puzzles';
+import type { DictionaryLang } from '../data/dictionaries';
 import type { BoardModel, LockedCell, Tile } from '../engine/gameLogic';
 import { StarGameIcon } from './GameIcons';
 
 interface CrosswordBoardProps {
   board: BoardModel;
+  cellSize?: number;
+  lang?: DictionaryLang;
+  clueAriaPrefix?: string;
   bonusCellKeys: string[];
   lockedCells: Record<string, LockedCell>;
   pendingMap: Record<string, Tile>;
@@ -32,7 +36,7 @@ function DirectionTriangle({ arrow }: { arrow: ArrowDirection }) {
         <svg
           viewBox="0 0 6 10"
           style={colorStyle}
-          className="pointer-events-none absolute right-[1px] top-1/2 -translate-y-1/2 w-[5.5px] h-[10px] z-10"
+          className="pointer-events-none absolute right-[1px] top-1/2 -translate-y-1/2 w-[5px] h-[9px] z-10"
           fill="currentColor"
         >
           <path d="M0 0L6 5L0 10Z" />
@@ -43,7 +47,7 @@ function DirectionTriangle({ arrow }: { arrow: ArrowDirection }) {
         <svg
           viewBox="0 0 10 6"
           style={colorStyle}
-          className="pointer-events-none absolute bottom-[1px] left-1/2 -translate-x-1/2 w-[10px] h-[5.5px] z-10"
+          className="pointer-events-none absolute bottom-[1px] left-1/2 -translate-x-1/2 w-[9px] h-[5px] z-10"
           fill="currentColor"
         >
           <path d="M0 0H10L5 6Z" />
@@ -54,10 +58,10 @@ function DirectionTriangle({ arrow }: { arrow: ArrowDirection }) {
         <svg
           viewBox="0 0 12 12"
           style={colorStyle}
-          className="pointer-events-none absolute bottom-[1px] right-[1.5px] w-2.5 h-2.5 z-10"
+          className="pointer-events-none absolute bottom-[1px] right-[1px] w-[9px] h-[9px] z-10"
           fill="none"
           stroke="currentColor"
-          strokeWidth="2"
+          strokeWidth="2.1"
           strokeLinecap="round"
           strokeLinejoin="round"
         >
@@ -69,10 +73,10 @@ function DirectionTriangle({ arrow }: { arrow: ArrowDirection }) {
         <svg
           viewBox="0 0 12 12"
           style={colorStyle}
-          className="pointer-events-none absolute bottom-[1px] right-[1px] w-2.5 h-2.5 z-10"
+          className="pointer-events-none absolute bottom-[1px] right-[1px] w-[9px] h-[9px] z-10"
           fill="none"
           stroke="currentColor"
-          strokeWidth="2"
+          strokeWidth="2.1"
           strokeLinecap="round"
           strokeLinejoin="round"
         >
@@ -84,10 +88,10 @@ function DirectionTriangle({ arrow }: { arrow: ArrowDirection }) {
         <svg
           viewBox="0 0 12 12"
           style={colorStyle}
-          className="pointer-events-none absolute top-[1px] right-[1.5px] w-2.5 h-2.5 z-10"
+          className="pointer-events-none absolute top-[1px] right-[1px] w-[9px] h-[9px] z-10"
           fill="none"
           stroke="currentColor"
-          strokeWidth="2"
+          strokeWidth="2.1"
           strokeLinecap="round"
           strokeLinejoin="round"
         >
@@ -99,10 +103,10 @@ function DirectionTriangle({ arrow }: { arrow: ArrowDirection }) {
         <svg
           viewBox="0 0 12 12"
           style={colorStyle}
-          className="pointer-events-none absolute bottom-[1px] left-[1.5px] w-2.5 h-2.5 z-10"
+          className="pointer-events-none absolute bottom-[1px] left-[1px] w-[9px] h-[9px] z-10"
           fill="none"
           stroke="currentColor"
-          strokeWidth="2"
+          strokeWidth="2.1"
           strokeLinecap="round"
           strokeLinejoin="round"
         >
@@ -112,8 +116,46 @@ function DirectionTriangle({ arrow }: { arrow: ArrowDirection }) {
   }
 }
 
+function getArrowSafePadding(arrow: ArrowDirection): string {
+  switch (arrow) {
+    case 'right':
+      return 'pl-[2px] pr-[7px] py-[1.5px]';
+    case 'down':
+      return 'px-[2px] pt-[1.5px] pb-[6.5px]';
+    case 'down-right':
+    case 'right-down':
+      return 'pl-[2px] pr-[5px] pt-[1.5px] pb-[4.5px]';
+    case 'up-right':
+      return 'pl-[2px] pr-[5px] pt-[4.5px] pb-[1.5px]';
+    case 'left-down':
+      return 'pl-[5px] pr-[2px] pt-[1.5px] pb-[4.5px]';
+  }
+}
+
+function computeClueFontPx(text: string, cellSize: number, isSplit: boolean): number {
+  const maxTokenLen = text
+    .split(/[\s/'’-]+/)
+    .reduce((m, tok) => Math.max(m, tok.length), 0);
+  const totalLen = text.length;
+
+  let base = isSplit ? cellSize * 0.13 : cellSize * 0.188;
+  if (maxTokenLen >= 13) base *= 0.72;
+  else if (maxTokenLen >= 10) base *= 0.82;
+  else if (maxTokenLen >= 8) base *= 0.9;
+
+  if (totalLen >= 22) base *= 0.86;
+  else if (totalLen >= 15) base *= 0.92;
+
+  const minPx = isSplit ? 4.8 : 6.0;
+  const maxPx = isSplit ? 7.6 : 10.2;
+  return Math.max(minPx, Math.min(maxPx, Number(base.toFixed(1))));
+}
+
 export const CrosswordBoard: React.FC<CrosswordBoardProps> = ({
   board,
+  cellSize = 44,
+  lang = 'fr',
+  clueAriaPrefix = 'Indice',
   bonusCellKeys,
   lockedCells,
   pendingMap,
@@ -143,47 +185,31 @@ export const CrosswordBoard: React.FC<CrosswordBoardProps> = ({
   const recentAiSet = new Set(recentAiTurnKeys);
   const bonusSet = new Set(bonusCellKeys);
 
-  const maxWidthPx = rows >= 10 ? 395 : rows === 9 ? 385 : 365;
+  const gap = 2;
+  const innerPad = 2;
+  const innerWidth = cols * cellSize + (cols - 1) * gap + innerPad * 2;
+  const innerHeight = rows * cellSize + (rows - 1) * gap + innerPad * 2;
 
-  // Larger, bolder, effortless-to-read game typography!
-  const letterSizeClass =
-    cols <= 6
-      ? 'text-[26px] sm:text-[28px]'
-      : cols === 7
-        ? 'text-[23px] sm:text-[25px]'
-        : 'text-[20px] sm:text-[22px]';
-
-  const clueTextClass =
-    cols <= 6
-      ? 'text-[9.5px] sm:text-[10.5px] leading-[1.06]'
-      : cols === 7
-        ? 'text-[8.5px] sm:text-[9.5px] leading-[1.04]'
-        : 'text-[7.5px] sm:text-[8.5px] leading-[1.02]';
-
-  const splitTextClass =
-    cols <= 6
-      ? 'text-[7.5px] sm:text-[8.2px] leading-[1.02]'
-      : cols === 7
-        ? 'text-[6.8px] sm:text-[7.5px] leading-[1]'
-        : 'text-[6.2px] sm:text-[7px] leading-[0.98]';
+  const letterFontPx = Math.max(15, Math.min(28, Math.round(cellSize * 0.54)));
+  const cellRadius = cellSize <= 34 ? 6 : 7;
+  const showBonusTinyLabel = cellSize >= 36;
+  const starIconPx = Math.max(12, Math.min(17, Math.round(cellSize * 0.34)));
 
   return (
-    <div className="w-full mx-auto px-2 flex justify-center">
-      {/* Exact Concentric 3D Board Geometry: 16px outer frame - 6px pad = 10px inner grid - 2px pad = 8px inner cells! */}
-      <div
-        className="w-full rounded-[16px] p-[6px] game-board-frame"
-        style={{ maxWidth: `${maxWidthPx}px` }}
-      >
+    <div className="flex items-center justify-center shrink-0">
+      {/* Exact Concentric 3D Board Geometry driven by integer pixel cellSize */}
+      <div className="rounded-[15px] p-[5px] game-board-frame shrink-0">
         <div
-          className="w-full rounded-[10px] overflow-hidden"
+          className="rounded-[9px] overflow-hidden"
           style={{
-            aspectRatio: `${cols} / ${rows}`,
+            width: `${innerWidth}px`,
+            height: `${innerHeight}px`,
             backgroundColor: 'var(--lx-grid-line)',
             display: 'grid',
-            gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
-            gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))`,
-            gap: '2px',
-            padding: '2px',
+            gridTemplateColumns: `repeat(${cols}, ${cellSize}px)`,
+            gridTemplateRows: `repeat(${rows}, ${cellSize}px)`,
+            gap: `${gap}px`,
+            padding: `${innerPad}px`,
           }}
         >
           {grid.flat().map((cell) => {
@@ -191,7 +217,8 @@ export const CrosswordBoard: React.FC<CrosswordBoardProps> = ({
               return (
                 <div
                   key={cell.key}
-                  className="rounded-[8px] p-[4px] game-clue-3d flex items-center justify-center"
+                  style={{ borderRadius: `${cellRadius}px` }}
+                  className="p-[3px] game-clue-3d flex items-center justify-center"
                 >
                   <img
                     src="/app-icon-192.png"
@@ -207,19 +234,22 @@ export const CrosswordBoard: React.FC<CrosswordBoardProps> = ({
               return (
                 <div
                   key={cell.key}
-                  className="relative flex flex-col rounded-[8px] overflow-hidden game-clue-3d"
+                  style={{ borderRadius: `${cellRadius}px` }}
+                  className="relative flex flex-col overflow-hidden game-clue-3d"
                 >
                   {cell.clues.map((clueWord, idx) => {
                     const isActive = activeWordId === clueWord.id;
                     const isDone = completedSet.has(clueWord.id);
                     const hasImg = Boolean(clueWord.illustration);
+                    const fontPx = hasImg ? 0 : computeClueFontPx(clueWord.clue, cellSize, isSplit);
+                    const safePad = getArrowSafePadding(clueWord.arrow);
 
                     return (
                       <button
                         key={clueWord.id}
                         type="button"
                         onClick={() => onSelectClue(clueWord)}
-                        aria-label={`Indice : ${clueWord.clue}`}
+                        aria-label={`${clueAriaPrefix} : ${clueWord.clue}`}
                         style={{
                           background: isActive
                             ? 'var(--lx-clue-active)'
@@ -230,7 +260,7 @@ export const CrosswordBoard: React.FC<CrosswordBoardProps> = ({
                           borderTop: isSplit && idx === 1 ? '1.5px solid var(--lx-grid-line)' : undefined,
                           boxShadow: isActive ? 'inset 0 0 0 2px var(--lx-accent)' : undefined,
                         }}
-                        className={`relative flex-1 w-full flex flex-col items-center justify-center p-[2px] text-center transition-colors cursor-pointer select-none overflow-hidden ${
+                        className={`relative flex-1 min-h-0 w-full flex flex-col items-center justify-center ${safePad} ${isSplit && idx === 0 ? 'pt-[2.5px]' : ''} text-center transition-colors cursor-pointer select-none overflow-hidden ${
                           isActive ? 'z-[4]' : ''
                         } ${isDone ? 'opacity-60' : ''}`}
                       >
@@ -240,13 +270,20 @@ export const CrosswordBoard: React.FC<CrosswordBoardProps> = ({
                             alt={clueWord.clue}
                             draggable={false}
                             className={`object-contain pointer-events-none select-none ${
-                              isSplit ? 'h-[86%] max-w-[78%]' : 'w-[84%] h-[84%]'
+                              isSplit ? 'h-[86%] max-w-[78%]' : 'w-[82%] h-[82%]'
                             }`}
                           />
                         ) : (
                           <span
-                            className={`font-extrabold uppercase tracking-[-0.02em] break-words line-clamp-3 px-[1px] ${
-                              isSplit ? splitTextClass : clueTextClass
+                            lang={lang}
+                            style={{
+                              fontSize: `${fontPx}px`,
+                              lineHeight: isSplit ? 0.98 : 1.03,
+                              overflowWrap: 'anywhere',
+                              hyphens: 'auto',
+                            }}
+                            className={`font-extrabold uppercase tracking-[-0.02em] w-full ${
+                              isSplit ? 'line-clamp-2' : 'line-clamp-3'
                             }`}
                           >
                             {clueWord.clue}
@@ -261,7 +298,7 @@ export const CrosswordBoard: React.FC<CrosswordBoardProps> = ({
               );
             }
 
-            // Letter cell (recessed 3D socket when empty, raised 3D sculpted tile when filled!)
+            // Letter cell
             const locked = lockedCells[cell.key];
             const pending = pendingMap[cell.key];
             const isInActiveWord = activeWordKeys.has(cell.key);
@@ -308,6 +345,7 @@ export const CrosswordBoard: React.FC<CrosswordBoardProps> = ({
                   }
                 }}
                 style={{
+                  borderRadius: `${cellRadius}px`,
                   backgroundColor: pending || locked ? undefined : cellBg,
                   boxShadow:
                     pending || locked
@@ -318,7 +356,7 @@ export const CrosswordBoard: React.FC<CrosswordBoardProps> = ({
                         ? 'inset 0 0 0 2px var(--lx-accent)'
                         : cellShadow,
                 }}
-                className={`relative rounded-[8px] flex items-center justify-center font-extrabold transition-colors duration-150 select-none ${
+                className={`relative flex items-center justify-center font-extrabold transition-colors duration-150 select-none ${
                   pending
                     ? 'lx-cell-pending touch-none cursor-grab active:cursor-grabbing z-[3]'
                     : locked
@@ -328,36 +366,43 @@ export const CrosswordBoard: React.FC<CrosswordBoardProps> = ({
                   isFocused || isHovered || (isHint && !locked) ? 'z-[5]' : ''
                 } ${isCeleb ? 'animate-word-glow z-10' : ''}`}
               >
-                {/* Sculpted 3D Golden Star on ★ Bonus Cells */}
                 {isBonus && !locked && !pending && (
                   <div className="pointer-events-none flex flex-col items-center justify-center">
-                    <StarGameIcon className="w-4 h-4" active />
-                    <span
-                      style={{ color: 'var(--lx-gold)' }}
-                      className="text-[8px] font-black leading-none -mt-[1px]"
-                    >
-                      +3
+                    <span style={{ width: starIconPx, height: starIconPx }} className="flex items-center justify-center">
+                      <StarGameIcon className="w-full h-full" active />
                     </span>
+                    {showBonusTinyLabel && (
+                      <span
+                        style={{ color: 'var(--lx-gold)' }}
+                        className="text-[7.5px] font-black leading-none -mt-[1px]"
+                      >
+                        +3
+                      </span>
+                    )}
                   </div>
                 )}
 
                 {locked ? (
                   <span
                     style={{
+                      fontSize: `${letterFontPx}px`,
                       color: isRecentAi
                         ? 'var(--lx-gold)'
                         : locked.owner === 'starter'
                           ? 'var(--lx-text-secondary)'
                           : 'var(--lx-text)',
                     }}
-                    className={`${letterSizeClass} leading-none tracking-tight animate-tile-pop`}
+                    className="leading-none tracking-tight animate-tile-pop"
                   >
                     {locked.letter}
                   </span>
                 ) : pending ? (
                   <span
-                    style={{ color: 'var(--lx-tile-text)' }}
-                    className={`${letterSizeClass} leading-none tracking-tight animate-tile-pop`}
+                    style={{
+                      fontSize: `${letterFontPx}px`,
+                      color: 'var(--lx-tile-text)',
+                    }}
+                    className="leading-none tracking-tight animate-tile-pop"
                   >
                     {pending.letter}
                   </span>
@@ -368,7 +413,7 @@ export const CrosswordBoard: React.FC<CrosswordBoardProps> = ({
                     style={{
                       backgroundColor: isBonus ? 'var(--lx-gold)' : 'var(--lx-accent)',
                     }}
-                    className="pointer-events-none absolute -top-1.5 -right-1.5 px-1.5 py-[1px] rounded-[5px] text-white text-[9px] font-black leading-none shadow-sm animate-chip-float z-20"
+                    className="pointer-events-none absolute -top-1.5 -right-1.5 px-1 py-[1px] rounded-[5px] text-white text-[8.5px] font-black leading-none shadow-sm animate-chip-float z-20"
                   >
                     {isBonus ? '+4' : '+1'}
                   </span>

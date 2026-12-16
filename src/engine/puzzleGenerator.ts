@@ -1,5 +1,7 @@
 import { DICTIONARIES, type DictEntry, type DictionaryLang } from '../data/dictionaries';
 import type { ArrowDirection, DifficultyTier, PuzzleDefinition, PuzzleWord } from '../data/puzzles';
+import { getStrings } from '../i18n/translations';
+import { formatDateLong } from '../utils/storage';
 
 interface CandidateEntry {
   word: string;
@@ -785,11 +787,12 @@ export function generateCampaignPuzzle(
     }
   }
 
+  const t = getStrings(lang);
   return generateFromSeed(
     `campaign-${levelNumber}`,
     levelNumber,
-    `Casse-tête ${levelNumber}`,
-    `${tier} • ${lang.toUpperCase()}`,
+    `${t.puzzle} ${levelNumber}`,
+    `${t.tierLabels[tier]} • ${lang.toUpperCase()}`,
     tier,
     lang,
     `scandi-v4-level-${levelNumber}`,
@@ -803,20 +806,14 @@ export function generateDailyPuzzle(
   lang: DictionaryLang,
   recentWords: string[] = []
 ): PuzzleDefinition {
-  const [y, m, d] = dateKey.split('-').map(Number);
-  const dateObj = new Date(y, (m || 1) - 1, d || 1);
-  let label = dateKey;
-  try {
-    label = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long' }).format(dateObj);
-    label = label.charAt(0).toUpperCase() + label.slice(1);
-  } catch {
-    // fallback
-  }
+  const [, , d] = dateKey.split('-').map(Number);
+  const t = getStrings(lang);
+  const label = formatDateLong(dateKey, lang);
   return generateFromSeed(
     `daily-${dateKey}`,
     d || 1,
     label,
-    'Casse-tête quotidien',
+    t.dailyChallenge,
     tier,
     lang,
     `scandi-v4-daily-${dateKey}`,
