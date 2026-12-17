@@ -293,6 +293,48 @@ export interface UiStrings {
   installAndroidTitle: string;
   installAndroidStep1: string;
   installAndroidStep2: string;
+  // v7 Auth, Countries & Gameplay Overhaul
+  authOrDivider: string;
+  authSocialTitle: string;
+  authPassword: string;
+  authPasswordPlaceholder: string;
+  authModeSignup: string;
+  authModeSignin: string;
+  authSigninBtn: string;
+  authNotConfiguredTitle: string;
+  authNotConfiguredBody: string;
+  authConfigBadge: string;
+  authLoading: string;
+  authErrorGeneric: string;
+  countrySearchTitle: string;
+  countrySearchPlaceholder: string;
+  countryNoResults: string;
+  newGrid: string;
+  newGridConfirmTitle: string;
+  newGridConfirmBody: string;
+  newGridConfirmBtn: string;
+  cancel: string;
+  bagLabel: string;
+  bagModalTitle: string;
+  bagUnseenNoteDuel: string;
+  bagUnseenNoteSolo: string;
+  bagEmpty: string;
+  pencilMode: string;
+  pencilClear: string;
+  pencilErase: string;
+  pencilHint: string;
+  swapSelectTitle: string;
+  swapSelectSub: string;
+  swapConfirmBtn: string;
+  swapAllBtn: string;
+  swapEmptyBag: string;
+  doubleWordLabel: string;
+  aiSwappedToast: string;
+  aiPlayedSummary: string;
+  aiPassedToast: string;
+  aiTilesCount: string;
+  aiFairBadge: string;
+  aiLastMoveTitle: string;
   // Distinctions (12)
   distinctionItems: {
     firstWin: { title: string; desc: string };
@@ -313,6 +355,47 @@ export interface UiStrings {
 }
 
 const FR: UiStrings = {
+  authOrDivider: 'ou avec un profil',
+  authSocialTitle: 'Connexion rapide',
+  authPassword: 'Mot de passe',
+  authPasswordPlaceholder: '6 caractères minimum',
+  authModeSignup: 'Créer un compte',
+  authModeSignin: 'Se connecter',
+  authSigninBtn: 'Se connecter',
+  authNotConfiguredTitle: 'Configuration Firebase requise',
+  authNotConfiguredBody: 'Pour activer {provider}, ajoutez vos clés VITE_FIREBASE_* (voir .env.example) et android/app/google-services.json selon README-AUTH.md. En attendant, créez un profil local ci-dessous ou jouez en visiteur.',
+  authConfigBadge: 'Clés requises',
+  authLoading: 'Connexion en cours…',
+  authErrorGeneric: 'Impossible de finaliser la connexion.',
+  countrySearchTitle: 'Choisir votre pays ({n})',
+  countrySearchPlaceholder: 'Rechercher un pays ou code (ex. Cameroun, FR)…',
+  countryNoResults: 'Aucun pays trouvé.',
+  newGrid: 'Nouvelle grille',
+  newGridConfirmTitle: 'Changer de grille ?',
+  newGridConfirmBody: 'Votre partie en cours sur cette étape sera remplacée par une nouvelle grille 100 % aléatoire.',
+  newGridConfirmBtn: 'Nouvelle grille',
+  cancel: 'Annuler',
+  bagLabel: 'Sac',
+  bagModalTitle: 'Tuiles non posées ({n})',
+  bagUnseenNoteDuel: 'Inclut les tuiles du sac ({bag}) et la main cachée de {ai} ({aiCount}).',
+  bagUnseenNoteSolo: 'Toutes les lettres encore disponibles dans le sac.',
+  bagEmpty: 'Plus aucune tuile restante.',
+  pencilMode: 'Crayon',
+  pencilClear: 'Effacer',
+  pencilErase: 'Tout vider',
+  pencilHint: 'Brouillon · touchez une case',
+  swapSelectTitle: 'Échanger 1 à {max} tuiles',
+  swapSelectSub: 'Sélectionnez les lettres à remplacer (les lettres différentes sont privilégiées).',
+  swapConfirmBtn: 'Échanger ({n})',
+  swapAllBtn: 'Tout',
+  swapEmptyBag: 'Sac vide — mélange du chevalet',
+  doubleWordLabel: 'Mot ×2',
+  aiSwappedToast: '{ai} a échangé {n} tuiles avec le sac.',
+  aiPlayedSummary: '{ai} : {n} tuile(s) · +{pts} pts',
+  aiPassedToast: '{ai} n’a plus de tuile et passe.',
+  aiTilesCount: '{n} tuiles',
+  aiFairBadge: 'Main cachée · 0 triche',
+  aiLastMoveTitle: 'Dernier tour de {ai}',
   tagline: 'Mots fléchés tactiques',
   loading: 'Chargement…',
   loadingGrids: 'Préparation de vos grilles…',
@@ -647,6 +730,10 @@ const FR: UiStrings = {
       title: 'Détail à chaque tour & Parcours',
       body: 'L’équation exacte s’affiche à chaque validation (touchez aussi votre score pour la revoir). Terminez une grille (Solo ou Duel) pour débloquer l’étape suivante et les coffres ; victoires et étoiles offrent plus de récompenses !',
     },
+    {
+      title: 'Nouveautés tactiques & IA loyale',
+      body: 'La case dorée ×2M double le bonus de longueur du mot qui la traverse. Utilisez le mode Crayon pour noter vos hypothèses, l’échange sélectif (1 à 5 tuiles) et l’aperçu du Sac. En Duel, l’IA possède sa propre main cachée de 5 tuiles et joue sans triche.',
+    },
   ],
   rulesGotIt: 'C’est compris',
   installTitle: 'Installer Master CrossWord',
@@ -689,6 +776,47 @@ const FR: UiStrings = {
 };
 
 const EN: UiStrings = {
+  authOrDivider: 'or with a profile',
+  authSocialTitle: 'Quick sign-in',
+  authPassword: 'Password',
+  authPasswordPlaceholder: 'At least 6 characters',
+  authModeSignup: 'Create account',
+  authModeSignin: 'Sign in',
+  authSigninBtn: 'Sign in',
+  authNotConfiguredTitle: 'Firebase setup required',
+  authNotConfiguredBody: 'To enable {provider}, add your VITE_FIREBASE_* keys (see .env.example) and android/app/google-services.json per README-AUTH.md. Meanwhile, create a local profile below or continue as a guest.',
+  authConfigBadge: 'Setup needed',
+  authLoading: 'Signing in…',
+  authErrorGeneric: 'Could not complete sign-in.',
+  countrySearchTitle: 'Choose your country ({n})',
+  countrySearchPlaceholder: 'Search a country or code (e.g. Cameroon, US)…',
+  countryNoResults: 'No country found.',
+  newGrid: 'New grid',
+  newGridConfirmTitle: 'Switch to a new grid?',
+  newGridConfirmBody: 'Your in-progress match on this stage will be replaced with a fresh random grid.',
+  newGridConfirmBtn: 'New grid',
+  cancel: 'Cancel',
+  bagLabel: 'Bag',
+  bagModalTitle: 'Unseen tiles ({n})',
+  bagUnseenNoteDuel: 'Includes the bag ({bag}) and {ai}’s hidden rack ({aiCount}).',
+  bagUnseenNoteSolo: 'All letters still remaining in the bag.',
+  bagEmpty: 'No tiles remaining.',
+  pencilMode: 'Pencil',
+  pencilClear: 'Erase',
+  pencilErase: 'Clear all',
+  pencilHint: 'Draft · tap a cell',
+  swapSelectTitle: 'Swap 1 to {max} tiles',
+  swapSelectSub: 'Select tiles to exchange (different letters are prioritized when available).',
+  swapConfirmBtn: 'Swap ({n})',
+  swapAllBtn: 'All',
+  swapEmptyBag: 'Empty bag — shuffling rack',
+  doubleWordLabel: 'Word ×2',
+  aiSwappedToast: '{ai} swapped {n} tiles with the bag.',
+  aiPlayedSummary: '{ai}: {n} tile(s) · +{pts} pts',
+  aiPassedToast: '{ai} has no tiles left and passes.',
+  aiTilesCount: '{n} tiles',
+  aiFairBadge: 'Blind rack · Fair AI',
+  aiLastMoveTitle: '{ai}’s last turn',
   tagline: 'Tactical Crosswords',
   loading: 'Loading…',
   loadingGrids: 'Preparing your puzzles…',
@@ -1023,6 +1151,10 @@ const EN: UiStrings = {
       title: 'Live breakdown & Journey',
       body: 'The exact formula appears after each turn (tap your score anytime to inspect it). Finish any grid (Solo or Duel) to unlock the next stage and claim chapter chests — wins and stars earn extra rewards!',
     },
+    {
+      title: 'Tactical tools & fair AI',
+      body: 'The golden ×2M cell doubles the length bonus of any completed word passing through it. Use Pencil mode for drafts, selective tile swaps (1–5 tiles), and the Bag peek. In Duel, the AI plays from its own blind 5-tile rack with zero cheating.',
+    },
   ],
   rulesGotIt: 'Got it',
   installTitle: 'Install Master CrossWord',
@@ -1065,6 +1197,47 @@ const EN: UiStrings = {
 };
 
 const ES: UiStrings = {
+  authOrDivider: 'o con un perfil',
+  authSocialTitle: 'Acceso rápido',
+  authPassword: 'Contraseña',
+  authPasswordPlaceholder: 'Mínimo 6 caracteres',
+  authModeSignup: 'Crear cuenta',
+  authModeSignin: 'Iniciar sesión',
+  authSigninBtn: 'Iniciar sesión',
+  authNotConfiguredTitle: 'Configuración de Firebase requerida',
+  authNotConfiguredBody: 'Para activar {provider}, añade tus claves VITE_FIREBASE_* (ver .env.example) y android/app/google-services.json según README-AUTH.md. Mientras tanto, crea un perfil local abajo o juega como invitado.',
+  authConfigBadge: 'Configurar',
+  authLoading: 'Conectando…',
+  authErrorGeneric: 'No se pudo completar el acceso.',
+  countrySearchTitle: 'Elige tu país ({n})',
+  countrySearchPlaceholder: 'Buscar país o código (ej. España, CM)…',
+  countryNoResults: 'Ningún país encontrado.',
+  newGrid: 'Nueva cuadrícula',
+  newGridConfirmTitle: '¿Cambiar de cuadrícula?',
+  newGridConfirmBody: 'Tu partida actual en esta etapa se sustituirá por una nueva cuadrícula aleatoria.',
+  newGridConfirmBtn: 'Nueva cuadrícula',
+  cancel: 'Cancelar',
+  bagLabel: 'Bolsa',
+  bagModalTitle: 'Fichas ocultas ({n})',
+  bagUnseenNoteDuel: 'Incluye la bolsa ({bag}) y el atril oculto de {ai} ({aiCount}).',
+  bagUnseenNoteSolo: 'Todas las letras restantes en la bolsa.',
+  bagEmpty: 'No quedan fichas.',
+  pencilMode: 'Lápiz',
+  pencilClear: 'Borrar',
+  pencilErase: 'Limpiar',
+  pencilHint: 'Borrador: toca una casilla y luego una letra.',
+  swapSelectTitle: 'Cambiar 1 a {max} fichas',
+  swapSelectSub: 'Elige las letras a sustituir (se priorizan letras diferentes).',
+  swapConfirmBtn: 'Cambiar ({n})',
+  swapAllBtn: 'Todas',
+  swapEmptyBag: 'Bolsa vacía — mezclando atril',
+  doubleWordLabel: 'Palabra ×2',
+  aiSwappedToast: '{ai} cambió {n} fichas con la bolsa.',
+  aiPlayedSummary: '{ai}: {n} ficha(s) · +{pts} pts',
+  aiPassedToast: '{ai} no tiene fichas y pasa.',
+  aiTilesCount: '{n} fichas',
+  aiFairBadge: 'Atril oculto · Sin trampas',
+  aiLastMoveTitle: 'Último turno de {ai}',
   tagline: 'Autodefinidos tácticos',
   loading: 'Cargando…',
   loadingGrids: 'Preparando tus crucigramas…',
@@ -1399,6 +1572,10 @@ const ES: UiStrings = {
       title: 'Detalle en cada turno y recorrido',
       body: 'La fórmula exacta aparece al validar (toca tu puntuación para revisarla). Termina cualquier tablero (Solo o Duelo) para desbloquear la siguiente etapa y abrir cofres; ¡victorias y estrellas dan más recompensas!',
     },
+    {
+      title: 'Herramientas tácticas e IA justa',
+      body: 'La casilla dorada ×2M duplica el bono de longitud de cada palabra completada que pase por ella. Usa el modo Lápiz, el cambio selectivo (1–5 fichas) y la vista de la Bolsa. En Duelo, la IA juega con su propio atril oculto de 5 fichas.',
+    },
   ],
   rulesGotIt: 'Entendido',
   installTitle: 'Instalar Master CrossWord',
@@ -1441,6 +1618,47 @@ const ES: UiStrings = {
 };
 
 const IT: UiStrings = {
+  authOrDivider: 'oppure con un profilo',
+  authSocialTitle: 'Accesso rapido',
+  authPassword: 'Password',
+  authPasswordPlaceholder: 'Almeno 6 caratteri',
+  authModeSignup: 'Crea account',
+  authModeSignin: 'Accedi',
+  authSigninBtn: 'Accedi',
+  authNotConfiguredTitle: 'Configurazione Firebase richiesta',
+  authNotConfiguredBody: 'Per attivare {provider}, aggiungi le chiavi VITE_FIREBASE_* (vedi .env.example) e android/app/google-services.json come in README-AUTH.md. Nel frattempo crea un profilo locale qui sotto o gioca come ospite.',
+  authConfigBadge: 'Da configurare',
+  authLoading: 'Accesso in corso…',
+  authErrorGeneric: 'Impossibile completare l’accesso.',
+  countrySearchTitle: 'Scegli il tuo paese ({n})',
+  countrySearchPlaceholder: 'Cerca un paese o codice (es. Italia, CM)…',
+  countryNoResults: 'Nessun paese trovato.',
+  newGrid: 'Nuova griglia',
+  newGridConfirmTitle: 'Cambiare griglia?',
+  newGridConfirmBody: 'La partita in corso in questa tappa verrà sostituita da una nuova griglia casuale.',
+  newGridConfirmBtn: 'Nuova griglia',
+  cancel: 'Annulla',
+  bagLabel: 'Sacchetto',
+  bagModalTitle: 'Tessere nascoste ({n})',
+  bagUnseenNoteDuel: 'Include il sacchetto ({bag}) e la mano nascosta di {ai} ({aiCount}).',
+  bagUnseenNoteSolo: 'Tutte le lettere rimaste nel sacchetto.',
+  bagEmpty: 'Nessuna tessera rimasta.',
+  pencilMode: 'Matita',
+  pencilClear: 'Cancella',
+  pencilErase: 'Svuota',
+  pencilHint: 'Bozza: tocca una casella e poi una lettera.',
+  swapSelectTitle: 'Scambia da 1 a {max} tessere',
+  swapSelectSub: 'Seleziona le lettere da sostituire (priorità a lettere diverse).',
+  swapConfirmBtn: 'Scambia ({n})',
+  swapAllBtn: 'Tutte',
+  swapEmptyBag: 'Sacchetto vuoto — mescolo leggio',
+  doubleWordLabel: 'Parola ×2',
+  aiSwappedToast: '{ai} ha scambiato {n} tessere.',
+  aiPlayedSummary: '{ai}: {n} tessera/e · +{pts} pt',
+  aiPassedToast: '{ai} ha finito le tessere e passa.',
+  aiTilesCount: '{n} tessere',
+  aiFairBadge: 'Mano nascosta · IA leale',
+  aiLastMoveTitle: 'Ultimo turno di {ai}',
   tagline: 'Cruciverba tattici',
   loading: 'Caricamento…',
   loadingGrids: 'Preparazione degli schemi…',
@@ -1775,6 +1993,10 @@ const IT: UiStrings = {
       title: 'Dettaglio a ogni turno e percorso',
       body: 'La formula esatta appare a ogni conferma (tocca il punteggio per rivederla). Completa qualsiasi griglia (Solo o Duello) per sbloccare la tappa successiva e aprire i forzieri; vittorie e stelle offrono premi extra!',
     },
+    {
+      title: 'Strumenti tattici e IA leale',
+      body: 'La casella dorata ×2M raddoppia il bonus lunghezza di ogni parola completata che la attraversa. Usa la modalità Matita, lo scambio selettivo (1–5 tessere) e il Sacchetto. In Duello, l’IA gioca dalla propria mano nascosta di 5 tessere.',
+    },
   ],
   rulesGotIt: 'Ho capito',
   installTitle: 'Installa Master CrossWord',
@@ -1817,6 +2039,47 @@ const IT: UiStrings = {
 };
 
 const DE: UiStrings = {
+  authOrDivider: 'oder mit Profil',
+  authSocialTitle: 'Schnellanmeldung',
+  authPassword: 'Passwort',
+  authPasswordPlaceholder: 'Mindestens 6 Zeichen',
+  authModeSignup: 'Konto erstellen',
+  authModeSignin: 'Anmelden',
+  authSigninBtn: 'Anmelden',
+  authNotConfiguredTitle: 'Firebase-Einrichtung nötig',
+  authNotConfiguredBody: 'Für {provider} bitte VITE_FIREBASE_* (siehe .env.example) und android/app/google-services.json gemäß README-AUTH.md eintragen. Bis dahin unten ein lokales Profil erstellen oder als Gast spielen.',
+  authConfigBadge: 'Einrichten',
+  authLoading: 'Anmeldung läuft…',
+  authErrorGeneric: 'Anmeldung fehlgeschlagen.',
+  countrySearchTitle: 'Land auswählen ({n})',
+  countrySearchPlaceholder: 'Land oder Code suchen (z. B. Deutschland, CM)…',
+  countryNoResults: 'Kein Land gefunden.',
+  newGrid: 'Neues Rätsel',
+  newGridConfirmTitle: 'Neues Rätsel laden?',
+  newGridConfirmBody: 'Dein laufendes Spiel auf dieser Stufe wird durch ein neues Zufallsrätsel ersetzt.',
+  newGridConfirmBtn: 'Neues Rätsel',
+  cancel: 'Abbrechen',
+  bagLabel: 'Beutel',
+  bagModalTitle: 'Verdeckte Steine ({n})',
+  bagUnseenNoteDuel: 'Umfasst Beutel ({bag}) und die verdeckte Hand von {ai} ({aiCount}).',
+  bagUnseenNoteSolo: 'Alle noch im Beutel verbliebenen Buchstaben.',
+  bagEmpty: 'Keine Steine mehr übrig.',
+  pencilMode: 'Bleistift',
+  pencilClear: 'Löschen',
+  pencilErase: 'Alle leeren',
+  pencilHint: 'Notizmodus: Feld antippen, dann Buchstaben wählen.',
+  swapSelectTitle: '1 bis {max} Steine tauschen',
+  swapSelectSub: 'Wähle die zu tauschenden Buchstaben (andere Buchstaben werden bevorzugt).',
+  swapConfirmBtn: 'Tauschen ({n})',
+  swapAllBtn: 'Alle',
+  swapEmptyBag: 'Beutel leer — mische Bank',
+  doubleWordLabel: 'Wort ×2',
+  aiSwappedToast: '{ai} hat {n} Steine getauscht.',
+  aiPlayedSummary: '{ai}: {n} Stein(e) · +{pts} Pkt.',
+  aiPassedToast: '{ai} hat keine Steine mehr und passt.',
+  aiTilesCount: '{n} Steine',
+  aiFairBadge: 'Verdeckte Hand · Fair',
+  aiLastMoveTitle: 'Letzter Zug von {ai}',
   tagline: 'Taktische Schwedenrätsel',
   loading: 'Wird geladen…',
   loadingGrids: 'Rätsel werden vorbereitet…',
@@ -2150,6 +2413,10 @@ const DE: UiStrings = {
     {
       title: 'Rechnung pro Zug & Pfad',
       body: 'Die genaue Formel erscheint nach jedem Zug (tippe auf deinen Punktestand zum Nachlesen). Beende ein Rätsel (Solo oder Duell), um die nächste Stufe und Truhen freizuschalten — Siege und Sterne geben Extrabelohnungen!',
+    },
+    {
+      title: 'Taktik-Tools & faire KI',
+      body: 'Das goldene ×2M-Feld verdoppelt den Längenbonus jedes vollständigen Wortes darauf. Nutze Bleistift-Notizen, selektiven Tausch (1–5 Steine) und die Beutel-Ansicht. Im Duell spielt die KI fair aus ihrer eigenen verdeckten 5-Steine-Hand.',
     },
   ],
   rulesGotIt: 'Verstanden',

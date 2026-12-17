@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { LANGUAGES, type DictionaryLang } from '../data/dictionaries';
+import { findCountry } from '../data/countries';
 import { getTrophiesForLang } from '../data/trophies';
 import { fmt, getStrings } from '../i18n/translations';
 import { playTap } from '../utils/sound';
@@ -507,11 +508,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         {/* Account Identity + Sign In / Switch */}
         <div className="rounded-[20px] p-3.5 flex items-center justify-between gap-3 game-card-3d">
           <div className="min-w-0">
-            <p className="text-[16px] font-black truncate">
-              {displayUsername} · {account.country}
-            </p>
-            <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[12px] font-semibold truncate">
-              {account.isGuest ? t.guestMode : account.email || t.syncedAccount}
+            <p className="text-[16px] font-black truncate">{displayUsername}</p>
+            <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[12.5px] font-semibold truncate">
+              {findCountry(account.country, settings.language).flag}{' '}
+              {findCountry(account.country, settings.language).name}
+              {!account.isGuest && account.email ? ` · ${account.email}` : ''}
             </p>
           </div>
           <button

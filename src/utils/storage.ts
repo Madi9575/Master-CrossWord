@@ -6,15 +6,75 @@ const STATS_KEY_PREFIX = 'mcw_stats_v8';
 const SETTINGS_KEY_PREFIX = 'mcw_settings_v8';
 const ACCOUNT_KEY = 'mcw_active_account_v1';
 const ONBOARDED_KEY = 'mcw_onboarded_v1';
+const DEVICE_SALT_KEY = 'mcw_device_salt_v1';
+
+export type AuthProviderId = 'guest' | 'local' | 'email' | 'google' | 'play_games' | 'apple' | 'facebook';
 
 export interface UserAccount {
   id: string;
   username: string;
   email?: string;
+  photoUrl?: string;
+  authProvider?: AuthProviderId;
   country: string;
   countryExplicit?: boolean;
   isGuest: boolean;
   createdAt: number;
+}
+
+export interface WordUsageEntry {
+  count: number;
+  lastAt: number;
+}
+
+let cryptoCounter = 0;
+
+function randomHexBytes(byteCount: number): string {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      const buf = new Uint8Array(byteCount);
+      crypto.getRandomValues(buf);
+      return Array.from(buf, (b) => b.toString(16).padStart(2, '0')).join('');
+    }
+  } catch {
+    // fallback below
+  }
+  let out = '';
+  for (let i = 0; i < byteCount; i++) {
+    out += Math.floor(Math.random() * 256).toString(16).padStart(2, '0');
+  }
+  return out;
+}
+
+/** Persistent per-device random salt so 10 phones never share the same puzzle stream. */
+export function getOrCreateDeviceSalt(): string {
+  try {
+    const existing = localStorage.getItem(DEVICE_SALT_KEY);
+    if (existing && existing.length >= 16) return existing;
+    const fresh = randomHexBytes(16);
+    localStorage.setItem(DEVICE_SALT_KEY, fresh);
+    return fresh;
+  } catch {
+    return randomHexBytes(16);
+  }
+}
+
+/** Fresh cryptographic nonce combining CSPRNG bytes, monotonic counter, and high-res timestamp. */
+export function generateCryptoNonce(): string {
+  cryptoCounter = (cryptoCounter + 1) >>> 0;
+  const hiRes =
+    typeof performance !== 'undefined' && typeof performance.now === 'function'
+      ? Math.floor(performance.now() * 1000).toString(36)
+      : Date.now().toString(36);
+  return `${randomHexBytes(8)}-${hiRes}-${cryptoCounter.toString(36)}`;
+}
+
+/** True only if the player has actually placed at least 1 letter or advanced past turn 1. */
+export function hasPlayerMadeProgress(saved: SavedGameState | null | undefined): boolean {
+  if (!saved || saved.finished) return false;
+  if (saved.turnNumber > 1) return true;
+  if (saved.playerScore > 0 || saved.aiScore > 0) return true;
+  return Object.values(saved.lockedCells ?? {}).some((c) => c.owner !== 'starter');
 }
 
 export function defaultCountryForLang(lang: DictionaryLang): string {
@@ -200,7 +260,8 @@ export interface PlayerStats {
   dailyCompletedDates: string[]; // YYYY-MM-DD
   loginDays: string[]; // YYYY-MM-DD
   learnedWords: LearnedWord[];
-  recentUsedWords: string[]; // Rolling history of last 450 words seen -> ZERO consecutive repeats!
+  recentUsedWords: string[]; // Legacy rolling list (kept for backwards compatibility)
+  wordHistory: Record<string, WordUsageEntry>; // Per-language LRU usage map keyed `${lang}:${WORD}` (capped ~2500)
   claimedChapterChests: number[];
   records: Record<string, PuzzleRecord>;
 }
@@ -244,6 +305,7 @@ const DEFAULT_STATS: PlayerStats = {
   loginDays: [],
   learnedWords: [],
   recentUsedWords: [],
+  wordHistory: {},
   claimedChapterChests: [],
   records: {},
 };

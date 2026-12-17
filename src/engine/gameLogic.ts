@@ -30,24 +30,24 @@ export const DIFFICULTY_MODES: Record<DifficultyModeId, DifficultyModeConfig> = 
     tier: 'Facile',
     label: 'Facile — Détente',
     shortLabel: 'Facile I',
-    description: 'Grilles accessibles, 3 lettres offertes au départ et adversaire calme.',
+    description: 'Grilles accessibles, 3 lettres offertes au départ et adversaire calme (1–5 tuiles libres).',
     starterLetters: 3,
     aiName: 'Léo',
     aiMinTiles: 1,
-    aiMaxTiles: 2,
-    aiSmartness: 0.15,
+    aiMaxTiles: 5,
+    aiSmartness: 0.25,
   },
   facile_2: {
     id: 'facile_2',
     tier: 'Facile',
     label: 'Facile — Classique',
     shortLabel: 'Facile II',
-    description: 'Grilles accessibles, 2 lettres au départ et adversaire équilibré.',
+    description: 'Grilles accessibles, 2 lettres au départ et adversaire équilibré (1–5 tuiles libres).',
     starterLetters: 2,
     aiName: 'Chloé',
-    aiMinTiles: 2,
-    aiMaxTiles: 3,
-    aiSmartness: 0.35,
+    aiMinTiles: 1,
+    aiMaxTiles: 5,
+    aiSmartness: 0.48,
   },
   difficile_1: {
     id: 'difficile_1',
@@ -57,9 +57,9 @@ export const DIFFICULTY_MODES: Record<DifficultyModeId, DifficultyModeConfig> = 
     description: 'Grilles plus denses, 2 lettres au départ et adversaire stratège.',
     starterLetters: 2,
     aiName: 'Camille',
-    aiMinTiles: 2,
-    aiMaxTiles: 4,
-    aiSmartness: 0.62,
+    aiMinTiles: 1,
+    aiMaxTiles: 5,
+    aiSmartness: 0.7,
   },
   difficile_2: {
     id: 'difficile_2',
@@ -69,31 +69,31 @@ export const DIFFICULTY_MODES: Record<DifficultyModeId, DifficultyModeConfig> = 
     description: 'Grilles soutenues, 1 lettre au départ et adversaire offensif.',
     starterLetters: 1,
     aiName: 'Arthur',
-    aiMinTiles: 3,
-    aiMaxTiles: 4,
-    aiSmartness: 0.78,
+    aiMinTiles: 1,
+    aiMaxTiles: 5,
+    aiSmartness: 0.85,
   },
   expert_1: {
     id: 'expert_1',
     tier: 'Expert',
     label: 'Expert — Maître',
     shortLabel: 'Expert I',
-    description: 'Grandes grilles, 1 lettre au départ et adversaire très opportuniste.',
+    description: 'Grandes grilles, 1 lettre au départ et recherche combinatoire poussée.',
     starterLetters: 1,
     aiName: 'Victor',
-    aiMinTiles: 3,
+    aiMinTiles: 1,
     aiMaxTiles: 5,
-    aiSmartness: 0.9,
+    aiSmartness: 0.95,
   },
   expert_2: {
     id: 'expert_2',
     tier: 'Expert',
     label: 'Expert — Grand Maître',
     shortLabel: 'Expert II',
-    description: 'Grille entièrement vierge (0 lettre offerte) face à un adversaire redoutable.',
+    description: 'Grille vierge (0 lettre offerte) face à une IA sans pitié (100 % loyale).',
     starterLetters: 0,
     aiName: 'Éléonore',
-    aiMinTiles: 4,
+    aiMinTiles: 1,
     aiMaxTiles: 5,
     aiSmartness: 1.0,
   },
@@ -159,6 +159,8 @@ export interface TurnScoreBreakdown {
   bonusCellPoints: number;
   completedWords: PuzzleWord[];
   wordBonus: number;
+  doubleWordBonus: number; // Extra +L for each completed word passing through a golden ×2 Mot cell
+  doubleWordWords: string[];
   streakCount: number;
   streakBonus: number;
   /** @deprecated kept as 1 for compatibility; streak uses clean flat integer `streakBonus` */
@@ -169,13 +171,28 @@ export interface TurnScoreBreakdown {
   totalPoints: number; // Net integer points: can be negative when letters are missed!
 }
 
+export interface LastAiSummary {
+  action: 'play' | 'swap' | 'pass';
+  tileCount: number;
+  points: number;
+  completedWords: string[];
+  fullRack: boolean;
+  doubleWordHit: boolean;
+  bonusCount: number;
+  turnNumber: number;
+}
+
 export interface SavedGameState {
   puzzleId: string;
   boardSignature: string;
+  /** Exact snapshot of the generated puzzle so an in-progress game resumes identically even with crypto-random generation. */
+  puzzleSnapshot?: PuzzleDefinition;
   mode: GameMode;
   difficultyMode: DifficultyModeId;
   isDaily?: boolean;
   bonusCellKeys: string[];
+  doubleWordCellKeys?: string[];
+  pencilNotes?: Record<string, string>;
   lockedCells: Record<string, LockedCell>;
   playerRack: Tile[];
   aiRack: Tile[];
@@ -190,6 +207,8 @@ export interface SavedGameState {
   turn: 'player' | 'ai';
   finished: boolean;
   turnNumber: number;
+  lastAiSwapped?: boolean;
+  lastAiSummary?: LastAiSummary | null;
   updatedAt: number;
 }
 
@@ -262,13 +281,48 @@ export function buildBoardModel(puzzle: PuzzleDefinition): BoardModel {
   return { puzzle, grid, letterCells, wordMap, wordCells };
 }
 
+const VOWELS = new Set(['A', 'E', 'I', 'O', 'U', 'Y']);
+
+function secureRandomFloat(): number {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      const arr = new Uint32Array(1);
+      crypto.getRandomValues(arr);
+      return arr[0] / 4294967296;
+    }
+  } catch {
+    // fallback
+  }
+  return Math.random();
+}
+
 export function shuffleArray<T>(items: T[]): T[] {
   const copy = [...items];
   for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(secureRandomFloat() * (i + 1));
     [copy[i], copy[j]] = [copy[j], copy[i]];
   }
   return copy;
+}
+
+/**
+ * Soft vowel/consonant balanced draw: prevents frustrating all-vowel or all-consonant
+ * 5-tile hands whenever the bag still holds both classes, while preserving exact randomness & fairness.
+ */
+function drawBalancedTile(currentRack: Tile[], bag: Tile[]): Tile | undefined {
+  if (bag.length === 0) return undefined;
+  if (currentRack.length < 3) return bag.shift();
+  const vowelCount = currentRack.filter((t) => VOWELS.has(t.letter)).length;
+  const allVowels = vowelCount === currentRack.length;
+  const allConsonants = vowelCount === 0;
+  if (allVowels && secureRandomFloat() < 0.78) {
+    const idx = bag.findIndex((t) => !VOWELS.has(t.letter));
+    if (idx !== -1) return bag.splice(idx, 1)[0];
+  } else if (allConsonants && secureRandomFloat() < 0.78) {
+    const idx = bag.findIndex((t) => VOWELS.has(t.letter));
+    if (idx !== -1) return bag.splice(idx, 1)[0];
+  }
+  return bag.shift();
 }
 
 export function computeBoardSignature(board: BoardModel): string {
@@ -334,9 +388,22 @@ export function createNewGame(
   // Build tile pool from strictly all REMAINING unplaced cells -> exact multiset invariant!
   const remainingCells = board.letterCells.filter((c) => !lockedCells[c.key]);
 
+  // Designate 1 golden ×2 Mot cell (non-starter, preferably a rich intersection!)
+  const remainingKeySet = new Set(remainingCells.map((c) => c.key));
+  const presetDw = (board.puzzle.doubleWordCellKeys ?? []).filter((k) => remainingKeySet.has(k));
+  const doubleWordCellKeys: string[] = [];
+  if (presetDw.length > 0) {
+    doubleWordCellKeys.push(presetDw[0]);
+  } else if (remainingCells.length > 0) {
+    const dwCandidates = shuffleArray(remainingCells).sort((a, b) => b.wordIds.length - a.wordIds.length);
+    doubleWordCellKeys.push(dwCandidates[0].key);
+  }
+  const dwSet = new Set(doubleWordCellKeys);
+
   // Designate 2 strategic unplaced intersection cells (or 4 when Radar Bonus ★ booster is armed!)
+  // Keep ★ distinct from the golden ×2 Mot cell for visual & scoring clarity.
   const bonusTargetCount = 2 + Math.max(0, extraBonusCells);
-  const bonusCandidates = shuffleArray(remainingCells).sort(
+  const bonusCandidates = shuffleArray(remainingCells.filter((c) => !dwSet.has(c.key))).sort(
     (a, b) => b.wordIds.length - a.wordIds.length
   );
   const bonusCellKeys: string[] = [];
@@ -349,16 +416,26 @@ export function createNewGame(
     if (farEnough) bonusCellKeys.push(c.key);
   }
 
-  const allTiles: Tile[] = shuffleArray(
+  let bag: Tile[] = shuffleArray(
     remainingCells.map((cell, idx) => ({
-      id: `t-${idx}-${cell.solution}-${Math.random().toString(36).slice(2, 6)}`,
+      id: `t-${idx}-${cell.solution}-${Math.floor(secureRandomFloat() * 1e9).toString(36)}`,
       letter: cell.solution,
     }))
   );
 
-  const playerRack = allTiles.splice(0, Math.min(5, allTiles.length));
-  // AI shares the remaining pool fairly (never hoards 5 hidden tiles that starve the player in the endgame!)
-  const aiRack: Tile[] = [];
+  // Deal player's blind 5-tile rack with soft vowel/consonant smoothing
+  const pDraw = refillRack([], bag, 5);
+  const playerRack = pDraw.rack;
+  bag = pDraw.bag;
+
+  // In Duel mode, AI receives its own persistent, independent blind 5-tile rack (zero cheating!).
+  // In Solo mode, aiRack stays empty so every remaining tile sits in the player's bag.
+  let aiRack: Tile[] = [];
+  if (mode === 'duel') {
+    const aDraw = refillRack([], bag, 5);
+    aiRack = aDraw.rack;
+    bag = aDraw.bag;
+  }
 
   // Defensively mark any multi-letter word already 100% covered by starter letters as completed
   // so it can never be unexpectedly awarded on a later unrelated turn.
@@ -369,14 +446,17 @@ export function createNewGame(
   return {
     puzzleId: board.puzzle.id,
     boardSignature: computeBoardSignature(board),
+    puzzleSnapshot: board.puzzle,
     mode,
     difficultyMode,
     isDaily,
     bonusCellKeys,
+    doubleWordCellKeys,
+    pencilNotes: {},
     lockedCells,
     playerRack,
     aiRack,
-    bag: allTiles,
+    bag,
     playerScore: 0,
     aiScore: 0,
     playerStreak: 0,
@@ -387,6 +467,8 @@ export function createNewGame(
     turn: 'player',
     finished: false,
     turnNumber: 1,
+    lastAiSwapped: false,
+    lastAiSummary: null,
     updatedAt: Date.now(),
   };
 }
@@ -395,9 +477,51 @@ export function refillRack(rack: Tile[], bag: Tile[], maxSize = 5): { rack: Tile
   const nextRack = [...rack];
   const nextBag = [...bag];
   while (nextRack.length < maxSize && nextBag.length > 0) {
-    nextRack.push(nextBag.shift()!);
+    const drawn = drawBalancedTile(nextRack, nextBag);
+    if (!drawn) break;
+    nextRack.push(drawn);
   }
   return { rack: nextRack, bag: nextBag };
+}
+
+/**
+ * Selective tile exchange (1–5 tiles): returns the chosen tiles to the bag AFTER drawing
+ * replacements that avoid the exact same letters whenever distinct alternatives exist in the bag!
+ * Preserves the exact multiset invariant at all times.
+ */
+export function exchangeSelectedTiles(
+  rack: Tile[],
+  selectedTileIds: string[],
+  bag: Tile[]
+): { rack: Tile[]; bag: Tile[]; swappedCount: number } {
+  const selSet = new Set(selectedTileIds);
+  const kept = rack.filter((t) => !selSet.has(t.id));
+  const returned = rack.filter((t) => selSet.has(t.id));
+  if (returned.length === 0 || bag.length === 0) {
+    return { rack: shuffleArray(rack), bag: [...bag], swappedCount: 0 };
+  }
+
+  const count = Math.min(returned.length, bag.length);
+  const toReturn = returned.slice(0, count);
+  const unswapped = returned.slice(count);
+  const returnedLetters = new Set(toReturn.map((t) => t.letter));
+
+  const shuffledBag = shuffleArray(bag);
+  const distinctPool = shuffledBag.filter((t) => !returnedLetters.has(t.letter));
+  const samePool = shuffledBag.filter((t) => returnedLetters.has(t.letter));
+  const prioritized = [...distinctPool, ...samePool];
+
+  const drawn: Tile[] = [];
+  const nextRack = [...kept, ...unswapped];
+  for (let i = 0; i < count; i++) {
+    const pick = prioritized.shift();
+    if (!pick) break;
+    drawn.push(pick);
+    nextRack.push(pick);
+  }
+
+  const nextBag = shuffleArray([...prioritized, ...toReturn]);
+  return { rack: nextRack, bag: nextBag, swappedCount: drawn.length };
 }
 
 /**
@@ -408,9 +532,12 @@ export function exchangeRackWithBag(rack: Tile[], bag: Tile[]): { rack: Tile[]; 
   if (bag.length === 0) {
     return { rack: shuffleArray(rack), bag: [] };
   }
-  const combined = shuffleArray([...bag, ...rack]);
-  const newRack = combined.splice(0, rack.length);
-  return { rack: newRack, bag: combined };
+  const res = exchangeSelectedTiles(
+    rack,
+    rack.map((t) => t.id),
+    bag
+  );
+  return { rack: res.rack, bag: res.bag };
 }
 
 export interface PlacementEntry {
@@ -453,7 +580,8 @@ export function evaluatePlacements(
   bonusCellKeys: string[] = [],
   currentStreak = 0,
   doublePointsBoost = false,
-  noPenaltyShield = false
+  noPenaltyShield = false,
+  doubleWordCellKeys: string[] = []
 ): {
   correct: PlacementEntry[];
   wrong: PlacementEntry[];
@@ -464,6 +592,7 @@ export function evaluatePlacements(
   const cellLookup = new Map<string, LetterCellModel>();
   for (const lc of board.letterCells) cellLookup.set(lc.key, lc);
   const bonusSet = new Set(bonusCellKeys);
+  const dwSet = new Set(doubleWordCellKeys);
 
   const correct: PlacementEntry[] = [];
   const wrong: PlacementEntry[] = [];
@@ -503,9 +632,22 @@ export function evaluatePlacements(
   const effectiveStreak = owner === 'player' && wrong.length === 0 && correct.length > 0 ? currentStreak + 1 : 0;
   const streakBonus = owner === 'player' ? getStreakBonus(effectiveStreak) : 0;
   const wordBonus = newlyCompletedWords.reduce((sum, w) => sum + w.word.length, 0);
+
+  let doubleWordBonus = 0;
+  const doubleWordWords: string[] = [];
+  if (dwSet.size > 0) {
+    for (const w of newlyCompletedWords) {
+      if (board.wordCells[w.id].some((k) => dwSet.has(k))) {
+        doubleWordBonus += w.word.length;
+        doubleWordWords.push(w.word);
+      }
+    }
+  }
+
   const fullRackBonus = rackSizeAtStartOfTurn === 5 && correct.length === 5 && wrong.length === 0 ? 5 : 0;
 
-  const subtotalPositive = letterPoints + bonusCellPoints + wordBonus + fullRackBonus + streakBonus;
+  const subtotalPositive =
+    letterPoints + bonusCellPoints + wordBonus + doubleWordBonus + fullRackBonus + streakBonus;
   const doubleBoostApplied = owner === 'player' && doublePointsBoost && subtotalPositive > 0;
   const finalPositive = doubleBoostApplied ? subtotalPositive * 2 : subtotalPositive;
   const totalPoints = finalPositive - wrongPenalty;
@@ -525,6 +667,8 @@ export function evaluatePlacements(
       bonusCellPoints,
       completedWords: newlyCompletedWords,
       wordBonus,
+      doubleWordBonus,
+      doubleWordWords,
       streakCount: effectiveStreak,
       streakBonus,
       streakMultiplier: 1,
@@ -536,186 +680,391 @@ export function evaluatePlacements(
   };
 }
 
+export type AiDecision =
+  | { action: 'play'; placements: PlacementEntry[] }
+  | { action: 'swap'; tileIds: string[] }
+  | { action: 'pass' };
+
+interface ScoredCandidate {
+  placements: PlacementEntry[];
+  points: number;
+  utility: number;
+  signature: string;
+}
+
+/** Hypergeometric probability that an opponent holding `handSize` drawn from `unseenTotal` holds >= 1 copy of a letter with `copies` unseen. */
+function probOpponentHolds(unseenTotal: number, copies: number, handSize: number): number {
+  if (copies <= 0 || unseenTotal <= 0 || handSize <= 0) return 0;
+  if (copies >= unseenTotal || handSize >= unseenTotal) return 1;
+  let probNone = 1;
+  const draws = Math.min(handSize, unseenTotal);
+  for (let i = 0; i < draws; i++) {
+    probNone *= (unseenTotal - copies - i) / (unseenTotal - i);
+  }
+  return Math.max(0, Math.min(1, 1 - probNone));
+}
+
 /**
- * STRATEGIC COMPETITIVE AI:
- * - Strictly takes ONE turn per round (never double-turns!), while genuinely playing to WIN!
- * - Aware of the live scoreboard (playerScore vs aiScore) & ★ Bonus cells!
- * - Evaluates word completions, multi-word intersections, ★ Bonus captures, and Full-Rack (+5) plays!
- * - When trailing, in a close fight, or able to finish the board to WIN, deploys ALL 5 cards strategically!
+ * 100% FAIR, AUTONOMOUS, COMBINATORIAL AI:
+ * - Plays strictly from its own persistent blind `aiRack` (NEVER inspects `playerRack` or live scores!).
+ * - Zero artificial tile-count caps (can freely play 1, 2, 3, 4, or 5 tiles on EVERY tier!).
+ * - Zero rubber-banding or score manipulation.
+ * - Searches combinatorial subsets + explicit multi-word completion sequences (bounded DFS + pair seeds).
+ * - Uses exact hypergeometric 1-ply defensive lookahead (computed purely from public board unseen counts)
+ *   to avoid gifting 1-letter-left high-value words in Difficile / Expert.
+ * - Can autonomously execute a tactical tile swap in Difficile II / Expert when stuck with a poor trap hand.
  */
 export function computeAiMove(
   board: BoardModel,
   lockedCells: Record<string, LockedCell>,
   completedWordIds: string[],
-  bag: Tile[],
-  playerRack: Tile[],
+  aiRack: Tile[],
+  bagCount: number,
   difficultyMode: DifficultyModeId,
-  playerScore = 0,
-  aiScore = 0,
-  bonusCellKeys: string[] = []
-): PlacementEntry[] {
+  bonusCellKeys: string[] = [],
+  doubleWordCellKeys: string[] = [],
+  canSwap = true
+): AiDecision {
   const emptyCells = board.letterCells.filter((c) => !lockedCells[c.key]);
-  if (emptyCells.length === 0) return [];
-
-  const cfg = DIFFICULTY_MODES[difficultyMode];
-  const bonusSet = new Set(bonusCellKeys);
-  const completedSet = new Set(completedWordIds);
-
-  // Build AI's 5-card virtual hand from the shared pool (preferring bag first, then remaining empty cells)
-  const poolTiles: Tile[] = [...shuffleArray(bag), ...shuffleArray(playerRack)];
-  const aiHand = poolTiles.slice(0, Math.min(5, poolTiles.length));
-  if (aiHand.length === 0) return [];
-
-  const aiBehind = playerScore - aiScore;
-  const isClutch = aiBehind >= 0 || emptyCells.length <= 7;
-
-  // Determine strategic card budget:
-  // - If AI can finish the entire board with its 5-card hand AND wants to win -> USE ALL CARDS!
-  // - If AI is trailing or on Difficile/Expert -> willingly deploy 4 to 5 cards for Full-Rack (+5) & combos!
-  let targetCount: number;
-  if (emptyCells.length <= aiHand.length && (cfg.aiSmartness >= 0.35 || aiBehind > 0)) {
-    targetCount = emptyCells.length; // Go for the win!
-  } else if (isClutch && cfg.aiSmartness >= 0.6) {
-    // Offensive push: play 4 or all 5 cards to chase +5 Full-Rack & big word completions!
-    targetCount = Math.min(aiHand.length, Math.random() < cfg.aiSmartness ? 5 : 4);
-  } else if (aiBehind >= 8 && cfg.aiSmartness >= 0.3) {
-    // Even Facile II wakes up and fights back if falling behind by 8+ pts!
-    targetCount = Math.min(aiHand.length, Math.min(5, cfg.aiMaxTiles + 1));
-  } else {
-    const span = cfg.aiMaxTiles - cfg.aiMinTiles + 1;
-    targetCount = Math.min(aiHand.length, cfg.aiMinTiles + Math.floor(Math.random() * span));
+  if (emptyCells.length === 0 || aiRack.length === 0) {
+    return { action: 'pass' };
   }
-  targetCount = Math.min(targetCount, emptyCells.length);
 
-  // Group empty cells by required solution letter
+  const bonusSet = new Set(bonusCellKeys);
+  const dwSet = new Set(doubleWordCellKeys);
+  const completedSet = new Set(completedWordIds);
+  const activeWords = board.puzzle.words.filter((w) => w.word.length >= 2 && !completedSet.has(w.id));
+
+  // Public unseen letter counts = all empty board cells MINUS AI's own visible rack (never reads playerRack!)
+  const unseenCounts = new Map<string, number>();
+  for (const c of emptyCells) {
+    unseenCounts.set(c.solution, (unseenCounts.get(c.solution) ?? 0) + 1);
+  }
+  for (const t of aiRack) {
+    const cur = unseenCounts.get(t.letter) ?? 0;
+    if (cur > 0) unseenCounts.set(t.letter, cur - 1);
+  }
+  const unseenTotal = Math.max(0, emptyCells.length - aiRack.length);
+  const oppHandSize = Math.max(0, Math.min(5, unseenTotal));
+
+  const profile: Record<
+    DifficultyModeId,
+    { defense: number; allowSwap: boolean; mode: 'calm' | 'balanced' | 'tactical' | 'sharp' | 'ruthless' }
+  > = {
+    facile_1: { defense: 0.0, allowSwap: false, mode: 'calm' },
+    facile_2: { defense: 0.08, allowSwap: false, mode: 'balanced' },
+    difficile_1: { defense: 0.28, allowSwap: false, mode: 'tactical' },
+    difficile_2: { defense: 0.48, allowSwap: true, mode: 'sharp' },
+    expert_1: { defense: 0.78, allowSwap: true, mode: 'ruthless' },
+    expert_2: { defense: 1.0, allowSwap: true, mode: 'ruthless' },
+  };
+  const prof = profile[difficultyMode];
+
+  const cellByKey = new Map<string, LetterCellModel>();
   const cellsByLetter = new Map<string, LetterCellModel[]>();
   for (const c of emptyCells) {
-    const arr = cellsByLetter.get(c.solution) ?? [];
-    arr.push(c);
-    cellsByLetter.set(c.solution, arr);
+    cellByKey.set(c.key, c);
+    const list = cellsByLetter.get(c.solution) ?? [];
+    list.push(c);
+    cellsByLetter.set(c.solution, list);
   }
 
-  // Helper: score a complete candidate move by real points gained (letters + ★ bonus + completed words + Full Rack +5)
-  const scorePlacementSet = (entries: PlacementEntry[]): number => {
-    const ev = evaluatePlacements(
-      board,
-      lockedCells,
-      completedWordIds,
-      entries,
-      'ai',
-      aiHand.length,
-      bonusCellKeys,
-      0
-    );
-    return ev.breakdown.totalPoints;
+  const wordEmptyBefore = new Map<string, string[]>();
+  const wordHasDw = new Set<string>();
+  for (const w of activeWords) {
+    const keys = board.wordCells[w.id];
+    const missing = keys.filter((k) => !lockedCells[k]);
+    wordEmptyBefore.set(w.id, missing);
+    if (keys.some((k) => dwSet.has(k))) wordHasDw.add(w.id);
+  }
+
+  const cellHeuristic = (c: LetterCellModel): number => {
+    let h = 0;
+    if (bonusSet.has(c.key)) h += 7;
+    if (dwSet.has(c.key)) h += 10;
+    for (const wid of c.wordIds) {
+      const rem = wordEmptyBefore.get(wid)?.length ?? 0;
+      if (rem === 0) continue;
+      const wLen = board.wordMap[wid]?.word.length ?? 0;
+      const mult = wordHasDw.has(wid) ? 2 : 1;
+      if (rem === 1) h += wLen * mult * 6;
+      else if (rem === 2) h += wLen * mult * 2.5;
+      else h += (wLen * mult) / rem;
+    }
+    return h + c.wordIds.length * 0.5;
+  };
+  for (const list of cellsByLetter.values()) {
+    list.sort((a, b) => cellHeuristic(b) - cellHeuristic(a));
+  }
+
+  const candidatesBySig = new Map<string, ScoredCandidate>();
+  const recordCandidate = (placements: PlacementEntry[]) => {
+    if (placements.length === 0) return;
+    const sig = placements
+      .map((p) => p.cellKey)
+      .sort()
+      .join('|');
+    if (candidatesBySig.has(sig)) return;
+
+    const placedSet = new Set(placements.map((p) => p.cellKey));
+    let bonusPts = 0;
+    let dwHits = 0;
+    for (const p of placements) {
+      if (bonusSet.has(p.cellKey)) bonusPts += 3;
+      if (dwSet.has(p.cellKey)) dwHits += 1;
+    }
+
+    let wordPts = 0;
+    let giftPenalty = 0;
+    const clearsBoard = placements.length === emptyCells.length;
+
+    for (const w of activeWords) {
+      const before = wordEmptyBefore.get(w.id)!;
+      let leftCount = 0;
+      let lastLeftKey = '';
+      for (const k of before) {
+        if (!placedSet.has(k)) {
+          leftCount++;
+          lastLeftKey = k;
+        }
+      }
+      if (leftCount === before.length) continue;
+      if (leftCount === 0) {
+        wordPts += w.word.length * (wordHasDw.has(w.id) ? 2 : 1);
+      } else if (leftCount === 1 && !clearsBoard && prof.defense > 0 && oppHandSize > 0) {
+        const lastCell = cellByKey.get(lastLeftKey);
+        if (lastCell) {
+          const copies = unseenCounts.get(lastCell.solution) ?? 0;
+          const pHold = probOpponentHolds(unseenTotal, copies, oppHandSize);
+          const payoff =
+            1 +
+            w.word.length * (wordHasDw.has(w.id) ? 2 : 1) +
+            (bonusSet.has(lastLeftKey) ? 3 : 0);
+          giftPenalty += pHold * payoff;
+        }
+      }
+    }
+
+    const fullRack = aiRack.length === 5 && placements.length === 5 ? 5 : 0;
+    const points = placements.length + bonusPts + wordPts + fullRack;
+    const endgameBonus = clearsBoard ? 3.5 : 0;
+    const tieBreak = dwHits * 0.15 + (bonusPts > 0 ? 0.08 : 0) + (fullRack > 0 ? 0.05 : 0);
+    const utility = points - prof.defense * giftPenalty + endgameBonus + tieBreak;
+
+    candidatesBySig.set(sig, {
+      placements: [...placements],
+      points,
+      utility,
+      signature: sig,
+    });
   };
 
-  // Strategy A: Greedy Word-Completion + ★ Bonus Hunter!
-  const buildStrategicMove = (maxTiles: number): PlacementEntry[] => {
-    const chosen: PlacementEntry[] = [];
-    const usedCellKeys = new Set<string>();
-    const remainingTiles = [...aiHand];
-
-    // 1. Prioritize completable multi-letter words sorted by highest point payoff (word.length + bonus stars!)
-    const completableWords = board.puzzle.words
-      .filter((w) => w.word.length >= 2 && !completedSet.has(w.id))
-      .map((w) => {
-        const missing = board.wordCells[w.id]
-          .filter((k) => !lockedCells[k])
-          .map((k) => emptyCells.find((c) => c.key === k)!)
-          .filter(Boolean);
-        const bonusHits = missing.filter((c) => bonusSet.has(c.key)).length;
-        return { word: w, missing, payoff: w.word.length + bonusHits * 3 };
-      })
-      .filter((item) => item.missing.length > 0 && item.missing.length <= maxTiles)
-      .sort((a, b) => b.payoff / a.missing.length - a.payoff / b.missing.length);
-
-    for (const cw of completableWords) {
-      const stillNeeded = cw.missing.filter((c) => !usedCellKeys.has(c.key));
-      if (stillNeeded.length === 0) continue;
-      if (chosen.length + stillNeeded.length > maxTiles) continue;
-
-      const tempTiles = [...remainingTiles];
-      const matched: PlacementEntry[] = [];
-      let ok = true;
-      for (const cell of stillNeeded) {
-        const tIdx = tempTiles.findIndex((t) => t.letter === cell.solution);
-        if (tIdx === -1) {
-          ok = false;
-          break;
-        }
-        const [tile] = tempTiles.splice(tIdx, 1);
-        matched.push({ cellKey: cell.key, tile });
-      }
-      if (ok && matched.length > 0) {
-        for (const m of matched) {
-          chosen.push(m);
-          usedCellKeys.add(m.cellKey);
-          const idx = remainingTiles.findIndex((t) => t.id === m.tile.id);
-          if (idx !== -1) remainingTiles.splice(idx, 1);
-        }
+  // Seed 1: Explicit multi-word completion builder (finds combos across distant cells even beyond DFS top-K)
+  const completable: { id: string; missing: LetterCellModel[]; payoff: number }[] = [];
+  for (const w of activeWords) {
+    const missingKeys = wordEmptyBefore.get(w.id)!;
+    if (missingKeys.length === 0 || missingKeys.length > aiRack.length) continue;
+    const missing = missingKeys.map((k) => cellByKey.get(k)!).filter(Boolean);
+    const need = new Map<string, number>();
+    for (const c of missing) need.set(c.solution, (need.get(c.solution) ?? 0) + 1);
+    const have = new Map<string, number>();
+    for (const t of aiRack) have.set(t.letter, (have.get(t.letter) ?? 0) + 1);
+    let ok = true;
+    for (const [ch, cnt] of need.entries()) {
+      if ((have.get(ch) ?? 0) < cnt) {
+        ok = false;
+        break;
       }
     }
-
-    // 2. Capture any available ★ Bonus Cells (+3 pts!)
-    for (const tile of [...remainingTiles]) {
-      if (chosen.length >= maxTiles) break;
-      const bonusOption = (cellsByLetter.get(tile.letter) ?? []).find(
-        (c) => bonusSet.has(c.key) && !usedCellKeys.has(c.key)
-      );
-      if (bonusOption) {
-        chosen.push({ cellKey: bonusOption.key, tile });
-        usedCellKeys.add(bonusOption.key);
-        const idx = remainingTiles.findIndex((t) => t.id === tile.id);
-        if (idx !== -1) remainingTiles.splice(idx, 1);
-      }
+    if (ok) {
+      const payoff =
+        w.word.length * (wordHasDw.has(w.id) ? 2 : 1) +
+        missing.reduce((s, c) => s + (bonusSet.has(c.key) ? 3 : 0), 0);
+      completable.push({ id: w.id, missing, payoff });
     }
+  }
+  completable.sort((a, b) => b.payoff - a.payoff);
 
-    // 3. Fill remaining slots up to maxTiles, avoiding leaving easy 1-letter gifts for the player on Expert!
-    for (const tile of shuffleArray(remainingTiles)) {
-      if (chosen.length >= maxTiles) break;
-      const options = (cellsByLetter.get(tile.letter) ?? []).filter((c) => !usedCellKeys.has(c.key));
-      if (options.length === 0) continue;
-
-      // Pick the cell that contributes to the most high-value intersections (or completes a word!)
-      options.sort((a, b) => {
-        const val = (cell: LetterCellModel) =>
-          (bonusSet.has(cell.key) ? 6 : 0) +
-          cell.wordIds.reduce((acc, wid) => {
-            const w = board.wordMap[wid];
-            if (!w || w.word.length < 2 || completedSet.has(wid)) return acc;
-            const rem = board.wordCells[wid].filter((k) => !lockedCells[k] && !usedCellKeys.has(k)).length;
-            // Completing a word (rem === 1) is huge; leaving rem === 2 gives the player a finish next turn -> slightly penalize on Expert!
-            if (rem === 1) return acc + w.word.length * 4;
-            if (rem === 2 && cfg.aiSmartness >= 0.75) return acc - w.word.length;
-            return acc + w.word.length / rem;
-          }, 0);
-        return val(b) - val(a);
-      });
-
-      const picked =
-        cfg.aiSmartness >= 0.5 ? options[0] : options[Math.floor(Math.random() * options.length)];
-      chosen.push({ cellKey: picked.key, tile });
-      usedCellKeys.add(picked.key);
+  const assignCellsWithRack = (targetCells: LetterCellModel[]): { matched: PlacementEntry[]; rest: Tile[] } | null => {
+    const pool = [...aiRack];
+    const matched: PlacementEntry[] = [];
+    for (const c of targetCells) {
+      const idx = pool.findIndex((t) => t.letter === c.solution);
+      if (idx === -1) return null;
+      const [tile] = pool.splice(idx, 1);
+      matched.push({ cellKey: c.key, tile });
     }
-
-    return chosen;
+    return { matched, rest: pool };
   };
 
-  // Compare strategic targetCount vs Full-Rack (all 5 cards) — if Full-Rack scores significantly higher & AI wants to win, GO ALL-IN!
-  const primaryMove = buildStrategicMove(targetCount);
-  if (aiHand.length === 5 && emptyCells.length >= 5 && targetCount < 5 && (cfg.aiSmartness >= 0.5 || aiBehind >= 4)) {
-    const fullRackMove = buildStrategicMove(5);
-    if (fullRackMove.length === 5) {
-      const fullPts = scorePlacementSet(fullRackMove);
-      const basePts = scorePlacementSet(primaryMove);
-      if (fullPts >= basePts + 6 || aiBehind >= 6) {
-        return fullRackMove;
+  const tryRecordAndExtend = (coreCells: LetterCellModel[]) => {
+    const assigned = assignCellsWithRack(coreCells);
+    if (!assigned) return;
+    recordCandidate(assigned.matched);
+
+    if (assigned.rest.length === 0) return;
+    const used = new Set(assigned.matched.map((p) => p.cellKey));
+    const ext = [...assigned.matched];
+    for (const t of assigned.rest) {
+      const opts = (cellsByLetter.get(t.letter) ?? []).filter((c) => !used.has(c.key));
+      if (opts.length === 0) continue;
+      let bestOpt = opts[0];
+      let bestScore = -1e9;
+      for (const opt of opts.slice(0, 6)) {
+        let s = bonusSet.has(opt.key) ? 3 : 0;
+        for (const wid of opt.wordIds) {
+          const bef = wordEmptyBefore.get(wid);
+          if (!bef) continue;
+          const rem = bef.filter((k) => !used.has(k)).length;
+          if (rem === 1) s += (board.wordMap[wid]?.word.length ?? 0) * (wordHasDw.has(wid) ? 2 : 1);
+          else if (rem === 2 && prof.defense > 0.3) s -= (board.wordMap[wid]?.word.length ?? 0) * 0.6;
+        }
+        if (s > bestScore) {
+          bestScore = s;
+          bestOpt = opt;
+        }
+      }
+      used.add(bestOpt.key);
+      ext.push({ cellKey: bestOpt.key, tile: t });
+      recordCandidate(ext);
+    }
+  };
+
+  const topComp = completable.slice(0, 12);
+  for (let i = 0; i < topComp.length; i++) {
+    tryRecordAndExtend(topComp[i].missing);
+    for (let j = i + 1; j < topComp.length; j++) {
+      const union = new Map<string, LetterCellModel>();
+      for (const c of topComp[i].missing) union.set(c.key, c);
+      for (const c of topComp[j].missing) union.set(c.key, c);
+      if (union.size <= aiRack.length) {
+        tryRecordAndExtend([...union.values()]);
       }
     }
   }
 
-  return primaryMove;
+  // Seed 2: Bounded combinatorial DFS over all subsets of `aiRack` (1..5 tiles)
+  const maxK = aiRack.length >= 5 ? 3 : aiRack.length === 4 ? 4 : 5;
+  const maxNodes = 3600;
+  let nodes = 0;
+  const current: PlacementEntry[] = [];
+  const usedKeys = new Set<string>();
+  const sortedRack = [...aiRack].sort((a, b) => {
+    const aOpts = cellsByLetter.get(a.letter)?.length ?? 0;
+    const bOpts = cellsByLetter.get(b.letter)?.length ?? 0;
+    return aOpts - bOpts;
+  });
+
+  const dfs = (idx: number) => {
+    if (nodes >= maxNodes) return;
+    nodes++;
+    if (idx === sortedRack.length) {
+      if (current.length > 0) recordCandidate(current);
+      return;
+    }
+    const tile = sortedRack[idx];
+    const opts = cellsByLetter.get(tile.letter) ?? [];
+    let tried = 0;
+    for (let i = 0; i < opts.length && tried < maxK; i++) {
+      const cell = opts[i];
+      if (usedKeys.has(cell.key)) continue;
+      tried++;
+      usedKeys.add(cell.key);
+      current.push({ cellKey: cell.key, tile });
+      dfs(idx + 1);
+      current.pop();
+      usedKeys.delete(cell.key);
+    }
+    dfs(idx + 1);
+  };
+  dfs(0);
+
+  if (candidatesBySig.size === 0) {
+    for (const tile of aiRack) {
+      const opt = (cellsByLetter.get(tile.letter) ?? [])[0];
+      if (opt) {
+        recordCandidate([{ cellKey: opt.key, tile }]);
+        break;
+      }
+    }
+  }
+
+  const ranked = [...candidatesBySig.values()].sort((a, b) => {
+    if (Math.abs(b.utility - a.utility) > 0.001) return b.utility - a.utility;
+    if (b.points !== a.points) return b.points - a.points;
+    return b.placements.length - a.placements.length;
+  });
+
+  if (ranked.length === 0) {
+    if (canSwap && bagCount > 0) {
+      return { action: 'swap', tileIds: aiRack.slice(0, Math.min(aiRack.length, bagCount)).map((t) => t.id) };
+    }
+    return { action: 'pass' };
+  }
+
+  const best = ranked[0];
+
+  // Autonomous tactical swap in Difficile II / Expert when stuck with a poor trap hand
+  if (
+    canSwap &&
+    prof.allowSwap &&
+    bagCount >= 3 &&
+    aiRack.length >= 3 &&
+    emptyCells.length > aiRack.length + 2 &&
+    best.utility <= 2.2
+  ) {
+    const keepIdx = aiRack.findIndex((t) => VOWELS.has(t.letter));
+    const toSwap = aiRack
+      .filter((_, idx) => idx !== keepIdx)
+      .slice(0, Math.min(4, bagCount))
+      .map((t) => t.id);
+    if (toSwap.length >= 2) {
+      return { action: 'swap', tileIds: toSwap };
+    }
+  }
+
+  // Adaptive fairness selection (zero tile caps, zero cheating — smooth Boltzmann softmax temperature over all 1–5 tile moves!)
+  if (prof.mode === 'ruthless') {
+    return { action: 'play', placements: best.placements };
+  }
+  if (prof.mode === 'sharp') {
+    const top = ranked.slice(0, 4);
+    const weights = top.map((c) => Math.exp((c.utility - best.utility) / 1.4));
+    const totalW = weights.reduce((a, b) => a + b, 0);
+    let r = secureRandomFloat() * totalW;
+    for (let i = 0; i < top.length; i++) {
+      r -= weights[i];
+      if (r <= 0) return { action: 'play', placements: top[i].placements };
+    }
+    return { action: 'play', placements: best.placements };
+  }
+
+  // Calm (Facile I), Balanced (Facile II), Tactical (Difficile I):
+  // Evaluate real point score (plus light defense on Tactical) with temperature sampling across distinct tile counts 1..5
+  // so beginners get an enjoyable, winnable opponent that still freely plays 1–5 tiles!
+  const temperature = prof.mode === 'calm' ? 9.5 : prof.mode === 'balanced' ? 3.8 : 2.2;
+  const maxPool = prof.mode === 'calm' ? 48 : prof.mode === 'balanced' ? 32 : 16;
+  // Represent every playable tile count (1..5) in the sampled slice so calm/balanced AI isn't drowned out by 5-tile permutations
+  const byLen = new Map<number, ScoredCandidate[]>();
+  for (const c of ranked) {
+    const l = c.placements.length;
+    const arr = byLen.get(l) ?? [];
+    if (arr.length < (prof.mode === 'calm' ? 6 : prof.mode === 'balanced' ? 5 : 4)) {
+      arr.push(c);
+      byLen.set(l, arr);
+    }
+  }
+  const chosenPool = [...byLen.values()].flat().slice(0, maxPool);
+  if (chosenPool.length === 0) return { action: 'play', placements: best.placements };
+
+  const weights = chosenPool.map((c) => Math.exp((c.utility - best.utility) / temperature));
+  const totalW = weights.reduce((a, b) => a + b, 0);
+  let r = secureRandomFloat() * totalW;
+  for (let i = 0; i < chosenPool.length; i++) {
+    r -= weights[i];
+    if (r <= 0) return { action: 'play', placements: chosenPool[i].placements };
+  }
+  return { action: 'play', placements: chosenPool[0].placements };
 }
 
 export function findBestHint(

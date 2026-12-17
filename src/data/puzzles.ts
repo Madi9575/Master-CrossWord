@@ -33,6 +33,8 @@ export interface PuzzleDefinition {
   rows: number;
   cols: number;
   words: PuzzleWord[];
+  doubleWordCellKeys?: string[];
+  generationNonce?: string;
 }
 
 export const PUZZLES: PuzzleDefinition[] = [

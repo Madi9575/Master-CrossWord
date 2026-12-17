@@ -10,6 +10,9 @@ interface CrosswordBoardProps {
   lang?: DictionaryLang;
   clueAriaPrefix?: string;
   bonusCellKeys: string[];
+  doubleWordCellKeys?: string[];
+  pencilNotes?: Record<string, string>;
+  pencilMode?: boolean;
   lockedCells: Record<string, LockedCell>;
   pendingMap: Record<string, Tile>;
   completedWordIds: string[];
@@ -157,6 +160,9 @@ export const CrosswordBoard: React.FC<CrosswordBoardProps> = ({
   lang = 'fr',
   clueAriaPrefix = 'Indice',
   bonusCellKeys,
+  doubleWordCellKeys = [],
+  pencilNotes = {},
+  pencilMode = false,
   lockedCells,
   pendingMap,
   completedWordIds,
@@ -184,6 +190,7 @@ export const CrosswordBoard: React.FC<CrosswordBoardProps> = ({
   const recentSet = new Set(recentScoredKeys);
   const recentAiSet = new Set(recentAiTurnKeys);
   const bonusSet = new Set(bonusCellKeys);
+  const doubleWordSet = new Set(doubleWordCellKeys);
 
   const gap = 2;
   const innerPad = 2;
@@ -312,6 +319,8 @@ export const CrosswordBoard: React.FC<CrosswordBoardProps> = ({
             const isAiTarget = aiTargetCellKey === cell.key;
             const isDraggingOrigin = draggingFromCellKey === cell.key;
             const isBonus = bonusSet.has(cell.key);
+            const isDoubleWord = doubleWordSet.has(cell.key);
+            const pencilLetter = !locked && !pending ? pencilNotes[cell.key] : undefined;
 
             let cellBg = 'var(--lx-cell-bg)';
             let cellShadow: string | undefined;
@@ -327,7 +336,12 @@ export const CrosswordBoard: React.FC<CrosswordBoardProps> = ({
               cellShadow = 'inset 0 0 0 2px var(--lx-accent)';
             } else if (isFocused && !locked && !pending) {
               cellBg = 'var(--lx-cell-focus)';
-              cellShadow = 'inset 0 0 0 2px var(--lx-accent)';
+              cellShadow = pencilMode
+                ? 'inset 0 0 0 2px #D97706'
+                : 'inset 0 0 0 2px var(--lx-accent)';
+            } else if (isDoubleWord && !locked && !pending) {
+              cellBg = 'linear-gradient(135deg, #FEF3C7 0%, #FDE68A 100%)';
+              cellShadow = 'inset 0 0 0 1.5px #D97706';
             } else if (isBonus && !locked && !pending) {
               cellBg = 'var(--lx-cell-bonus)';
             } else if (isInActiveWord && !locked && !pending) {
@@ -340,13 +354,13 @@ export const CrosswordBoard: React.FC<CrosswordBoardProps> = ({
                 data-cell-key={cell.key}
                 onClick={() => onClickLetterCell(cell.key)}
                 onPointerDown={(e) => {
-                  if (pending && !locked) {
+                  if (pending && !locked && !pencilMode) {
                     onStartDragFromBoard(cell.key, pending, e);
                   }
                 }}
                 style={{
                   borderRadius: `${cellRadius}px`,
-                  backgroundColor: pending || locked ? undefined : cellBg,
+                  background: pending || locked ? undefined : cellBg,
                   boxShadow:
                     pending || locked
                       ? isHint && !locked
@@ -366,7 +380,18 @@ export const CrosswordBoard: React.FC<CrosswordBoardProps> = ({
                   isFocused || isHovered || (isHint && !locked) ? 'z-[5]' : ''
                 } ${isCeleb ? 'animate-word-glow z-10' : ''}`}
               >
-                {isBonus && !locked && !pending && (
+                {isDoubleWord && !locked && !pending && !pencilLetter && (
+                  <div className="pointer-events-none flex flex-col items-center justify-center leading-none">
+                    <span
+                      style={{ color: '#92400E', fontSize: cellSize >= 38 ? '10px' : '8.5px' }}
+                      className="font-black tracking-tight"
+                    >
+                      ×2M
+                    </span>
+                  </div>
+                )}
+
+                {isBonus && !isDoubleWord && !locked && !pending && !pencilLetter && (
                   <div className="pointer-events-none flex flex-col items-center justify-center">
                     <span style={{ width: starIconPx, height: starIconPx }} className="flex items-center justify-center">
                       <StarGameIcon className="w-full h-full" active />
@@ -383,19 +408,29 @@ export const CrosswordBoard: React.FC<CrosswordBoardProps> = ({
                 )}
 
                 {locked ? (
-                  <span
-                    style={{
-                      fontSize: `${letterFontPx}px`,
-                      color: isRecentAi
-                        ? 'var(--lx-gold)'
-                        : locked.owner === 'starter'
-                          ? 'var(--lx-text-secondary)'
-                          : 'var(--lx-text)',
-                    }}
-                    className="leading-none tracking-tight animate-tile-pop"
-                  >
-                    {locked.letter}
-                  </span>
+                  <>
+                    <span
+                      style={{
+                        fontSize: `${letterFontPx}px`,
+                        color: isRecentAi
+                          ? 'var(--lx-gold)'
+                          : locked.owner === 'starter'
+                            ? 'var(--lx-text-secondary)'
+                            : 'var(--lx-text)',
+                      }}
+                      className="leading-none tracking-tight animate-tile-pop"
+                    >
+                      {locked.letter}
+                    </span>
+                    {isDoubleWord && (
+                      <span
+                        style={{ color: '#B45309' }}
+                        className="pointer-events-none absolute bottom-[1px] right-[2px] text-[6.5px] font-black leading-none opacity-80"
+                      >
+                        ×2
+                      </span>
+                    )}
+                  </>
                 ) : pending ? (
                   <span
                     style={{
@@ -406,6 +441,26 @@ export const CrosswordBoard: React.FC<CrosswordBoardProps> = ({
                   >
                     {pending.letter}
                   </span>
+                ) : pencilLetter ? (
+                  <>
+                    <span
+                      style={{
+                        fontSize: `${Math.max(12, Math.round(letterFontPx * 0.72))}px`,
+                        color: '#64748B',
+                      }}
+                      className="leading-none font-bold italic opacity-80 pointer-events-none"
+                    >
+                      {pencilLetter}
+                    </span>
+                    {(isDoubleWord || isBonus) && (
+                      <span
+                        style={{ color: '#B45309' }}
+                        className="pointer-events-none absolute bottom-[1px] right-[2px] text-[6.5px] font-black leading-none"
+                      >
+                        {isDoubleWord ? '×2' : '★'}
+                      </span>
+                    )}
+                  </>
                 ) : null}
 
                 {isRecentScored && (

@@ -1,7 +1,13 @@
 import { DICTIONARIES, type DictEntry, type DictionaryLang } from '../data/dictionaries';
 import type { ArrowDirection, DifficultyTier, PuzzleDefinition, PuzzleWord } from '../data/puzzles';
+import { EXTRA_TWO_LETTER } from '../data/shortWordsExtra';
 import { getStrings } from '../i18n/translations';
-import { formatDateLong } from '../utils/storage';
+import {
+  formatDateLong,
+  generateCryptoNonce,
+  getOrCreateDeviceSalt,
+  type WordUsageEntry,
+} from '../utils/storage';
 
 interface CandidateEntry {
   word: string;
@@ -224,11 +230,19 @@ function buildLangIndex(lang: DictionaryLang): LangIndex {
     }
   }
 
-  // 2. Real 2-letter words
-  for (const [w, c] of REAL_TWO_LETTER[lang] ?? REAL_TWO_LETTER.fr) {
+  // 2. Real 2-letter words (base + curated EXTRA_TWO_LETTER)
+  const seenTwo = new Set<string>();
+  const combinedTwo = [
+    ...(REAL_TWO_LETTER[lang] ?? REAL_TWO_LETTER.fr),
+    ...(EXTRA_TWO_LETTER[lang] ?? []),
+  ];
+  for (const [w, c] of combinedTwo) {
+    const clean = w.toUpperCase().replace(/[^A-Z]/g, '');
+    if (clean.length !== 2 || seenTwo.has(clean)) continue;
+    seenTwo.add(clean);
     pushTo(2, {
-      word: w,
-      parentWord: w,
+      word: clean,
+      parentWord: clean,
       clue: c,
       isPartial: false,
       artQuality: 0,
@@ -404,6 +418,188 @@ function hashString(str: string): number {
   return h >>> 0;
 }
 
+/** Horizontally mirrors the interior (cols 1..C-1) of a Scandinavian mask while keeping col 0 as '#'. */
+function mirrorMaskInterior(mask: string[]): string[] {
+  return mask.map((row, r) => {
+    if (r === 0) return row;
+    return '#' + row.slice(1).split('').reverse().join('');
+  });
+}
+
+/** Vertically flips the interior (rows 1..R-1) of a Scandinavian mask while keeping row 0 as '#'. */
+function flipMaskInterior(mask: string[]): string[] {
+  return [mask[0], ...mask.slice(1).reverse()];
+}
+
+/**
+ * Procedurally generates a fresh, valid Scandinavian crossword mask:
+ * - Row 0 and Col 0 are 100% '#' clue cells.
+ * - Zero 2×2 solid '#' blocks, zero dead internal '#' cells, zero isolated '.' cells.
+ * - All '.' letter cells form one connected component.
+ * - Max word length <= 8 (or 7 for Facile) so dictionaries solve rapidly with huge variety.
+ * - Minimizes 1-letter & 2-letter dead-end stubs.
+ */
+function generateProceduralMask(tier: DifficultyTier, rng: () => number): string[] | null {
+  const dimsByTier: Record<DifficultyTier, [number, number][]> = {
+    Facile: [
+      [8, 6],
+      [8, 7],
+      [7, 6],
+    ],
+    Difficile: [
+      [9, 7],
+      [8, 7],
+      [9, 6],
+    ],
+    Expert: [
+      [9, 8],
+      [9, 7],
+      [8, 8],
+    ],
+  };
+  const choices = dimsByTier[tier];
+  const [R, C] = choices[Math.floor(rng() * choices.length)];
+  const maxRunLen = 7;
+
+  const grid: string[][] = Array.from({ length: R }, (_, r) =>
+    Array.from({ length: C }, (_, c) => (r === 0 || c === 0 ? '#' : '.'))
+  );
+
+  // Build candidate internal cells (staggered like classic Scandinavian grids, keeping row 1 open)
+  const internal: [number, number][] = [];
+  for (let r = 2; r < R; r++) {
+    for (let c = 1; c < C; c++) {
+      if (r === 2 && c === 1) continue;
+      if (r === R - 1 && c === C - 1) continue;
+      internal.push([r, c]);
+    }
+  }
+  for (let i = internal.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [internal[i], internal[j]] = [internal[j], internal[i]];
+  }
+
+  const targetBlocks = Math.round((R - 1) * (C - 1) * (tier === 'Facile' ? 0.21 : tier === 'Difficile' ? 0.23 : 0.22));
+  let placed = 0;
+
+  const canPlaceBlock = (r: number, c: number): boolean => {
+    // Must not sit orthogonally adjacent to another internal '#' (prevents 2×2 blocks & tight 1-cell tunnels)
+    if (r - 1 >= 1 && grid[r - 1][c] === '#') return false;
+    if (r + 1 < R && grid[r + 1][c] === '#') return false;
+    if (c - 1 >= 1 && grid[r][c - 1] === '#') return false;
+    if (c + 1 < C && grid[r][c + 1] === '#') return false;
+    // Allow c === 1 rarely (only when row above & below are open) for authentic Scandinavian silhouettes
+    if (c === 1 && rng() > 0.35) return false;
+    // Must have at least one '.' exit right or down so it holds a real clue
+    const hasRight = c + 1 < C && grid[r][c + 1] === '.';
+    const hasDown = r + 1 < R && grid[r + 1][c] === '.';
+    return hasRight || hasDown;
+  };
+
+  for (const [r, c] of internal) {
+    if (placed >= targetBlocks) break;
+    if (canPlaceBlock(r, c)) {
+      grid[r][c] = '#';
+      placed++;
+    }
+  }
+
+  // Validate connectivity of all '.' cells & enforce maxRunLen <= maxRunLen
+  let totalDots = 0;
+  let start: [number, number] | null = null;
+  for (let r = 1; r < R; r++) {
+    let run = 0;
+    for (let c = 1; c < C; c++) {
+      if (grid[r][c] === '.') {
+        totalDots++;
+        if (!start) start = [r, c];
+        run++;
+        if (run > maxRunLen) return null;
+      } else {
+        run = 0;
+      }
+    }
+  }
+  for (let c = 1; c < C; c++) {
+    let run = 0;
+    for (let r = 1; r < R; r++) {
+      if (grid[r][c] === '.') {
+        run++;
+        if (run > maxRunLen) return null;
+      } else {
+        run = 0;
+      }
+    }
+  }
+  if (!start || totalDots < 22) return null;
+
+  // BFS connectivity check
+  const seen = new Set<string>([`${start[0]},${start[1]}`]);
+  const queue: [number, number][] = [start];
+  while (queue.length > 0) {
+    const [cr, cc] = queue.shift()!;
+    for (const [dr, dc] of [
+      [-1, 0],
+      [1, 0],
+      [0, -1],
+      [0, 1],
+    ]) {
+      const nr = cr + dr;
+      const nc = cc + dc;
+      if (nr < 1 || nr >= R || nc < 1 || nc >= C) continue;
+      if (grid[nr][nc] !== '.') continue;
+      const key = `${nr},${nc}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        queue.push([nr, nc]);
+      }
+    }
+  }
+  if (seen.size !== totalDots) return null;
+
+  const mask = grid.map((row) => row.join(''));
+  const slots = extractScandinavianSlots(mask);
+  if (!slots) return null;
+  const singles = slots.filter((s) => s.len === 1).length;
+  const multis = slots.filter((s) => s.len >= 3).length;
+  const twos = slots.filter((s) => s.len === 2).length;
+  if (singles > 6 || multis < 8 || twos > 10) return null;
+  return mask;
+}
+
+function buildMaskCandidates(tier: DifficultyTier, rng: () => number): string[][] {
+  const candidates: string[][] = [];
+  const seen = new Set<string>();
+  const add = (m: string[] | null) => {
+    if (!m) return;
+    const sig = m.join('|');
+    if (!seen.has(sig)) {
+      seen.add(sig);
+      candidates.push(m);
+    }
+  };
+
+  // Generate up to 16 fresh procedural masks first
+  for (let i = 0; i < 65 && candidates.length < 16; i++) {
+    add(generateProceduralMask(tier, rng));
+  }
+
+  // Add curated diagonal masks + their horizontal mirrors & vertical flips
+  const curated = DIAGONAL_SCANDINAVIAN_MASKS[tier];
+  for (const m of curated) {
+    add(m);
+    add(mirrorMaskInterior(m));
+    add(flipMaskInterior(m));
+  }
+
+  // Shuffle so procedural and curated variants mix unpredictably on every single launch
+  for (let i = candidates.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+  }
+  return candidates;
+}
+
 interface Slot {
   dir: 'H' | 'V';
   r: number;
@@ -511,13 +707,59 @@ function extractScandinavianSlots(mask: string[]): Slot[] | null {
   return slots;
 }
 
+export interface PuzzleGenOptions {
+  /** Persisted per-language LRU history keyed `${lang}:${WORD}` */
+  wordHistory?: Record<string, WordUsageEntry>;
+  /** Optional explicit device salt (defaults to persisted CSPRNG salt) */
+  deviceSalt?: string;
+  /** Optional explicit nonce (defaults to fresh CSPRNG nonce per call) */
+  nonce?: string;
+}
+
+function buildUsagePenaltyMap(
+  lang: DictionaryLang,
+  recentWords: string[],
+  wordHistory?: Record<string, WordUsageEntry>
+): Map<string, number> {
+  const map = new Map<string, number>();
+
+  // Legacy flat recentWords list (index 0 = most recent)
+  recentWords.forEach((raw, idx) => {
+    const w = raw.toUpperCase();
+    const score = idx < 36 ? 2000 - idx * 30 : Math.max(40, 800 - idx * 2);
+    map.set(w, Math.max(map.get(w) ?? 0, score));
+  });
+
+  if (wordHistory) {
+    const entries: { word: string; count: number; lastAt: number }[] = [];
+    const prefix = `${lang}:`;
+    for (const [k, v] of Object.entries(wordHistory)) {
+      if (!v || v.count <= 0) continue;
+      if (k.startsWith(prefix)) {
+        entries.push({ word: k.slice(prefix.length).toUpperCase(), count: v.count, lastAt: v.lastAt });
+      } else if (!k.includes(':')) {
+        entries.push({ word: k.toUpperCase(), count: v.count, lastAt: v.lastAt });
+      }
+    }
+    // Sort newest first so the most recent ~3 games receive a sharp cooldown penalty
+    entries.sort((a, b) => b.lastAt - a.lastAt);
+    entries.forEach((e, rank) => {
+      const recency = rank < 36 ? 2400 - rank * 40 : rank < 120 ? 900 - (rank - 36) * 7 : Math.max(20, 300 - rank * 0.5);
+      const freq = Math.min(1800, e.count * 140);
+      map.set(e.word, Math.max(map.get(e.word) ?? 0, Math.round(recency + freq)));
+    });
+  }
+
+  return map;
+}
+
 function solveDenseMask(
   mask: string[],
   lang: DictionaryLang,
   seed: number,
-  bannedWords: Set<string>,
-  strictBan: boolean,
-  maxSteps = 22000
+  penaltyMap: Map<string, number>,
+  strictCooldown: boolean,
+  maxSteps = 26000
 ): PuzzleWord[] | null {
   const index = buildLangIndex(lang);
   const R = mask.length;
@@ -529,28 +771,31 @@ function solveDenseMask(
   const singleSlots = allSlots.filter((s) => s.len === 1);
 
   const rng = mulberry32(seed);
+  const candidateCap = strictCooldown ? 64 : 96;
 
   const poolByLen = new Map<number, CandidateEntry[]>();
   for (const [len, arr] of index.byLen.entries()) {
-    // In strictBan mode, EXCLUDE every 3+ letter word that appeared in recent puzzles -> ZERO consecutive repeats!
-    let copy =
-      strictBan && len >= 3
-        ? arr.filter((e) => !bannedWords.has(e.word))
-        : [...arr];
-    if (copy.length === 0) copy = [...arr];
-
-    for (let i = copy.length - 1; i > 0; i--) {
-      const j = Math.floor(rng() * (i + 1));
-      [copy[i], copy[j]] = [copy[j], copy[i]];
+    // In strictCooldown mode, keep very-recent words (last ~2-3 games, penalty >= 1500) out when enough alternatives exist
+    let copy = [...arr];
+    if (strictCooldown && len >= 3) {
+      const fresh = arr.filter((e) => (penaltyMap.get(e.word) ?? 0) < 1500);
+      if (fresh.length >= Math.min(28, Math.ceil(arr.length * 0.35))) {
+        copy = fresh;
+      }
     }
-    copy.sort((a, b) => {
-      const aBan = bannedWords.has(a.word) ? 1 : 0;
-      const bBan = bannedWords.has(b.word) ? 1 : 0;
-      if (aBan !== bBan) return aBan - bBan;
-      if (a.isPartial !== b.isPartial) return Number(a.isPartial) - Number(b.isPartial);
-      return 0;
+
+    // Add deterministic jitter inside each LRU tier so equal-penalty words shuffle unpredictably
+    const scored = copy.map((e) => {
+      const pen = penaltyMap.get(e.word) ?? 0;
+      const tier = Math.floor(pen / 220);
+      return { e, tier, jitter: rng() };
     });
-    poolByLen.set(len, copy);
+    scored.sort((a, b) => {
+      if (a.e.isPartial !== b.e.isPartial) return Number(a.e.isPartial) - Number(b.e.isPartial);
+      if (a.tier !== b.tier) return a.tier - b.tier;
+      return a.jitter - b.jitter;
+    });
+    poolByLen.set(len, scored.map((s) => s.e));
   }
 
   const grid: string[][] = Array.from({ length: R }, (_, r) =>
@@ -577,7 +822,7 @@ function solveDenseMask(
       }
       if (ok) {
         res.push(entry);
-        if (res.length >= 42) break;
+        if (res.length >= candidateCap) break;
       }
     }
     return res;
@@ -644,7 +889,7 @@ function solveDenseMask(
     const [r, c] = s.cells[0];
     const ch = grid[r][c];
     const allChoices = (index.firstLetterClues.get(ch) ?? []).filter(
-      (e) => !usedParents.has(e.parentWord) && !bannedWords.has(e.parentWord)
+      (e) => !usedParents.has(e.parentWord) && (penaltyMap.get(e.parentWord) ?? 0) < 1500
     );
     const fallbackChoices = (index.firstLetterClues.get(ch) ?? []).filter((e) => !usedParents.has(e.parentWord));
     const pool = allChoices.length > 0 ? allChoices : fallbackChoices.length > 0 ? fallbackChoices : index.firstLetterClues.get(ch)!;
@@ -700,61 +945,80 @@ function solveDenseMask(
   });
 }
 
-const PUZZLE_CACHE = new Map<string, PuzzleDefinition>();
+function pickDoubleWordCell(words: PuzzleWord[], rng: () => number): string[] {
+  const counts = new Map<string, number>();
+  for (const w of words) {
+    if (w.word.length < 3) continue;
+    for (let i = 0; i < w.word.length; i++) {
+      const r = w.dir === 'H' ? w.startRow : w.startRow + i;
+      const c = w.dir === 'H' ? w.startCol + i : w.startCol;
+      const k = `${r},${c}`;
+      counts.set(k, (counts.get(k) ?? 0) + 1);
+    }
+  }
+  const intersections = [...counts.entries()].filter(([, n]) => n >= 2).map(([k]) => k);
+  const pool = intersections.length > 0 ? intersections : [...counts.keys()];
+  if (pool.length === 0) return [];
+  return [pool[Math.floor(rng() * pool.length)]];
+}
 
-function generateFromSeed(
+function generateFreshPuzzle(
   id: string,
   number: number,
   title: string,
   subtitle: string,
   tier: DifficultyTier,
   lang: DictionaryLang,
-  seedKey: string,
-  recentWords: string[] = []
+  recentWords: string[] = [],
+  options?: PuzzleGenOptions
 ): PuzzleDefinition {
-  // Include recentWords signature in cache key only when freshly generated; keep active session stable once cached
-  const cacheKey = `${id}:${tier}:${lang}`;
-  const cached = PUZZLE_CACHE.get(cacheKey);
-  if (cached) return cached;
+  const deviceSalt = options?.deviceSalt ?? getOrCreateDeviceSalt();
+  const nonce = options?.nonce ?? generateCryptoNonce();
+  const baseHash = hashString(`${deviceSalt}:${nonce}:${id}:${tier}:${lang}`);
+  const metaRng = mulberry32(baseHash ^ 0x9e3779b9);
 
-  const baseHash = hashString(`${seedKey}:${tier}:${lang}`);
-  const masks = DIAGONAL_SCANDINAVIAN_MASKS[tier];
-  const banned = new Set(recentWords);
+  const masks = buildMaskCandidates(tier, metaRng);
+  const penaltyMap = buildUsagePenaltyMap(lang, recentWords, options?.wordHistory);
 
   let words: PuzzleWord[] | null = null;
-  let usedMask = masks[number % masks.length];
+  let usedMask = masks[0];
 
-  // Pass 1: STRICT zero-repeat pass banning all recently played 3+ letter words!
-  for (let attempt = 0; attempt < 20 && !words; attempt++) {
-    usedMask = masks[(number + attempt) % masks.length];
-    words = solveDenseMask(usedMask, lang, baseHash + attempt * 997, banned, true);
+  // Pass 1: Strict LRU cooldown (fast-fail budget on procedural masks so every grid solves snappily!)
+  for (let attempt = 0; attempt < Math.min(22, masks.length * 2) && !words; attempt++) {
+    usedMask = masks[attempt % masks.length];
+    words = solveDenseMask(usedMask, lang, (baseHash + attempt * 997) >>> 0, penaltyMap, true, 6500);
   }
 
-  // Pass 2: Soft-ban pass (penalizes recent words heavily if dictionary is smaller like IT/DE)
+  // Pass 2: Soft LRU weighting (still strongly prefers least-recently-used words, never drops history)
   if (!words) {
+    const curated = DIAGONAL_SCANDINAVIAN_MASKS[tier];
     for (let attempt = 0; attempt < 18 && !words; attempt++) {
-      usedMask = masks[(number + attempt) % masks.length];
-      words = solveDenseMask(usedMask, lang, baseHash + 40000 + attempt * 571, banned, false);
+      usedMask =
+        attempt % 2 === 0
+          ? curated[attempt % curated.length]
+          : mirrorMaskInterior(curated[attempt % curated.length]);
+      words = solveDenseMask(usedMask, lang, (baseHash + 40009 + attempt * 571) >>> 0, penaltyMap, false, 18000);
     }
   }
 
-  // Pass 3: Fallback to Facile open diagonal masks
+  // Pass 3: Fallback to Facile curated masks & mirrors (still LRU-weighted!)
   if (!words) {
     const fallbackMasks = DIAGONAL_SCANDINAVIAN_MASKS.Facile;
     for (let attempt = 0; attempt < 16 && !words; attempt++) {
-      usedMask = fallbackMasks[(number + attempt) % fallbackMasks.length];
-      words = solveDenseMask(usedMask, lang, baseHash + 80000 + attempt * 313, banned, false);
+      usedMask = fallbackMasks[attempt % fallbackMasks.length];
+      words = solveDenseMask(usedMask, lang, (baseHash + 80021 + attempt * 313) >>> 0, penaltyMap, false, 35000);
     }
   }
   if (!words) {
     usedMask = DIAGONAL_SCANDINAVIAN_MASKS.Facile[0];
-    words = solveDenseMask(usedMask, 'fr', baseHash + 99991, new Set(), false)!;
+    words = solveDenseMask(usedMask, 'fr', (baseHash + 99991) >>> 0, new Map(), false, 40000)!;
   }
 
   const heroIllustration =
     words.find((w) => w.illustration)?.illustration ?? '/illustrations/soleil.png';
+  const doubleWordCellKeys = pickDoubleWordCell(words, metaRng);
 
-  const puzzle: PuzzleDefinition = {
+  return {
     id,
     number,
     title,
@@ -764,39 +1028,28 @@ function generateFromSeed(
     rows: usedMask.length,
     cols: usedMask[0].length,
     words,
+    doubleWordCellKeys,
+    generationNonce: nonce,
   };
-
-  PUZZLE_CACHE.set(cacheKey, puzzle);
-  return puzzle;
 }
 
 export function generateCampaignPuzzle(
   levelNumber: number,
   tier: DifficultyTier,
   lang: DictionaryLang,
-  recentWords: string[] = []
+  recentWords: string[] = [],
+  options?: PuzzleGenOptions
 ): PuzzleDefinition {
-  // Combine persisted recent words + cached previous levels so ZERO words repeat across consecutive puzzles!
-  const avoid = new Set(recentWords);
-  for (let prev = Math.max(1, levelNumber - 4); prev < levelNumber; prev++) {
-    const prevPuzzle = PUZZLE_CACHE.get(`campaign-${prev}:${tier}:${lang}`);
-    if (prevPuzzle) {
-      for (const w of prevPuzzle.words) {
-        if (w.word.length >= 3) avoid.add(w.word);
-      }
-    }
-  }
-
   const t = getStrings(lang);
-  return generateFromSeed(
+  return generateFreshPuzzle(
     `campaign-${levelNumber}`,
     levelNumber,
     `${t.puzzle} ${levelNumber}`,
     `${t.tierLabels[tier]} • ${lang.toUpperCase()}`,
     tier,
     lang,
-    `scandi-v4-level-${levelNumber}`,
-    [...avoid]
+    recentWords,
+    options
   );
 }
 
@@ -804,19 +1057,20 @@ export function generateDailyPuzzle(
   dateKey: string,
   tier: DifficultyTier,
   lang: DictionaryLang,
-  recentWords: string[] = []
+  recentWords: string[] = [],
+  options?: PuzzleGenOptions
 ): PuzzleDefinition {
   const [, , d] = dateKey.split('-').map(Number);
   const t = getStrings(lang);
   const label = formatDateLong(dateKey, lang);
-  return generateFromSeed(
+  return generateFreshPuzzle(
     `daily-${dateKey}`,
     d || 1,
     label,
     t.dailyChallenge,
     tier,
     lang,
-    `scandi-v4-daily-${dateKey}`,
-    recentWords
+    recentWords,
+    options
   );
 }

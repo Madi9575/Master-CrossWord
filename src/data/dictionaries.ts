@@ -1,6 +1,7 @@
 import { EXTRA_FR_WORDS } from './extraFrenchWords';
 import { WORD_ILLUSTRATIONS } from './illustrationMap';
 import { EXTRA_DEFINED_WORDS } from './richCluesMultiLang';
+import { EXTRA_SHORT_WORDS } from './shortWordsExtra';
 
 export type DictionaryLang = 'fr' | 'en' | 'es' | 'it' | 'de';
 
@@ -52,6 +53,13 @@ function hydrate(list: RawTuple[], lang: DictionaryLang, extras?: [string, strin
   }
   // Merge hundreds of REAL defined words (synonyms, definitions, associations — ZERO blind underscore riddles!)
   for (const [w, c] of EXTRA_DEFINED_WORDS[lang] ?? []) {
+    const clean = w.toUpperCase().replace(/[^A-Z]/g, '');
+    if (clean.length < 3 || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push({ w: clean, c, img: autoMap[clean] });
+  }
+  // Merge curated extra 3/4/6-letter real words to break the short-word bottleneck
+  for (const [w, c] of EXTRA_SHORT_WORDS[lang] ?? []) {
     const clean = w.toUpperCase().replace(/[^A-Z]/g, '');
     if (clean.length < 3 || seen.has(clean)) continue;
     seen.add(clean);

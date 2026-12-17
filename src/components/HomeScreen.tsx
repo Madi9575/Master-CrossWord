@@ -80,7 +80,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const currentSaveKey = `campaign-${currentLevel}_${settings.mode}_${settings.difficultyMode}_${settings.language}`;
   const currentSave = saves[currentSaveKey];
   const hasSavedCurrent = Boolean(
-    currentSave && !currentSave.finished && Object.keys(currentSave.lockedCells).length > 0
+    currentSave &&
+      !currentSave.finished &&
+      (currentSave.turnNumber > 1 ||
+        currentSave.playerScore > 0 ||
+        Object.values(currentSave.lockedCells ?? {}).some((c) => c.owner !== 'starter'))
   );
 
   const handleJumpToCurrent = () => {

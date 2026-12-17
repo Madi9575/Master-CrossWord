@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
-import { Info, Infinity as InfinityIcon, Play, X } from 'lucide-react';
+import { Delete, Info, Infinity as InfinityIcon, Package, Pencil, Play, RefreshCw, X } from 'lucide-react';
 import { TOTAL_LEVELS } from '../data/chapters';
 import type { PuzzleDefinition, PuzzleWord } from '../data/puzzles';
 import {
@@ -9,13 +9,15 @@ import {
   computeAiMove,
   createNewGame,
   evaluatePlacements,
-  exchangeRackWithBag,
+  exchangeSelectedTiles,
   findBestHint,
   getStreakBonus,
   isSavedGameValidForBoard,
   refillRack,
+  shuffleArray,
   type DifficultyModeId,
   type GameMode,
+  type LastAiSummary,
   type LockedCell,
   type PlacementEntry,
   type SavedGameState,
@@ -37,7 +39,13 @@ import {
   playWrong,
   stopAllSounds,
 } from '../utils/sound';
-import { deleteGameSave, loadGameSave, saveGameState, type UserSettings } from '../utils/storage';
+import {
+  deleteGameSave,
+  hasPlayerMadeProgress,
+  loadGameSave,
+  saveGameState,
+  type UserSettings,
+} from '../utils/storage';
 import { fmt, getStrings, type UiStrings } from '../i18n/translations';
 import { CrosswordBoard } from './CrosswordBoard';
 import {
@@ -54,6 +62,7 @@ import {
 import { PatienceModal, VictoryModal, type RewardKind } from './Modals';
 
 interface GameScreenProps {
+  accountId: string;
   puzzle: PuzzleDefinition;
   mode: GameMode;
   difficultyMode: DifficultyModeId;
@@ -92,6 +101,7 @@ interface GameScreenProps {
     coinsEarned: number;
   }) => void;
   onNextPuzzle: () => void;
+  onRequestNewPuzzle?: () => void;
   onBackHome: () => void;
   onRegisterBackHandler?: (handler: (() => boolean) | null) => void;
 }
@@ -150,6 +160,7 @@ function buildBreakdownReceipt(b: TurnScoreBreakdown, t: UiStrings): string {
   for (const w of b.completedWords) {
     parts.push(`${w.word} +${w.word.length}`);
   }
+  if (b.doubleWordBonus > 0) parts.push(`${t.doubleWordLabel} +${b.doubleWordBonus}`);
   if (b.bonusCellPoints > 0) parts.push(`★ +${b.bonusCellPoints}`);
   if (b.fullRackBonus > 0) parts.push(`${t.fullRackShort} +${b.fullRackBonus}`);
   if (b.streakBonus > 0) parts.push(`🔥 +${b.streakBonus}`);
@@ -165,7 +176,49 @@ function buildBreakdownReceipt(b: TurnScoreBreakdown, t: UiStrings): string {
   return line ? `${total}  (${line})` : total;
 }
 
+function normalizeLoadedGame(saved: SavedGameState, puzzle: PuzzleDefinition): SavedGameState {
+  let aiRack = saved.aiRack ?? [];
+  let bag = saved.bag ?? [];
+  // Seamlessly upgrade legacy v6 Duel saves to an independent blind 5-tile AI rack
+  if (saved.mode === 'duel' && aiRack.length === 0 && bag.length > 0 && !saved.finished) {
+    const dealt = refillRack([], bag, 5);
+    aiRack = dealt.rack;
+    bag = dealt.bag;
+  }
+  return {
+    ...saved,
+    puzzleSnapshot: saved.puzzleSnapshot ?? puzzle,
+    bonusCellKeys: saved.bonusCellKeys ?? [],
+    doubleWordCellKeys: saved.doubleWordCellKeys ?? puzzle.doubleWordCellKeys ?? [],
+    pencilNotes: saved.pencilNotes ?? {},
+    aiRack,
+    bag,
+    playerStreak: saved.playerStreak ?? 0,
+    lastAiSwapped: saved.lastAiSwapped ?? false,
+    lastAiSummary: saved.lastAiSummary ?? null,
+  };
+}
+
+function stripPencilKeys(notes: Record<string, string> | undefined, keys: string[]): Record<string, string> {
+  if (!notes || Object.keys(notes).length === 0) return {};
+  const next = { ...notes };
+  for (const k of keys) delete next[k];
+  return next;
+}
+
+const KEYBOARD_AZERTY = [
+  ['A', 'Z', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'],
+  ['Q', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', 'M'],
+  ['W', 'X', 'C', 'V', 'B', 'N'],
+];
+const KEYBOARD_QWERTY = [
+  ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'],
+  ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L'],
+  ['Z', 'X', 'C', 'V', 'B', 'N', 'M'],
+];
+
 export const GameScreen: React.FC<GameScreenProps> = ({
+  accountId,
   puzzle,
   mode,
   difficultyMode,
@@ -186,6 +239,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   onOpenSettings,
   onFinishGame,
   onNextPuzzle,
+  onRequestNewPuzzle,
   onBackHome,
   onRegisterBackHandler,
 }) => {
@@ -199,13 +253,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const [matchShield, setMatchShield] = useState(noPenaltyActive);
 
   const [game, setGame] = useState<SavedGameState>(() => {
-    const saved = loadGameSave(saveKey);
-    if (isSavedGameValidForBoard(saved, board)) {
-      return {
-        ...saved,
-        bonusCellKeys: saved.bonusCellKeys ?? [],
-        playerStreak: saved.playerStreak ?? 0,
-      };
+    const saved = loadGameSave(saveKey, accountId);
+    if (isSavedGameValidForBoard(saved, board) && hasPlayerMadeProgress(saved)) {
+      return normalizeLoadedGame(saved, puzzle);
     }
     return createNewGame(board, mode, difficultyMode, isDaily, extraBonusCells);
   });
@@ -218,6 +268,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const [showPatienceModal, setShowPatienceModal] = useState(false);
   const [showCluePopover, setShowCluePopover] = useState(false);
   const [showScorePopover, setShowScorePopover] = useState(false);
+  const [showAiPopover, setShowAiPopover] = useState(false);
+  const [showBagModal, setShowBagModal] = useState(false);
+  const [showNewGridConfirm, setShowNewGridConfirm] = useState(false);
+  const [showSwapModal, setShowSwapModal] = useState(false);
+  const [swapSelectedIds, setSwapSelectedIds] = useState<string[]>([]);
+  const [pencilMode, setPencilMode] = useState(false);
   const [lastTurnBreakdown, setLastTurnBreakdown] = useState<TurnScoreBreakdown | null>(null);
   const [pendingMap, setPendingMap] = useState<Record<string, Tile>>({});
   const [selectedTileId, setSelectedTileId] = useState<string | null>(null);
@@ -368,14 +424,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     setMatchDouble(doublePointsActive);
     setMatchShield(noPenaltyActive);
 
-    const saved = loadGameSave(saveKey);
-    const nextGame: SavedGameState = isSavedGameValidForBoard(saved, board)
-      ? {
-          ...saved,
-          bonusCellKeys: saved.bonusCellKeys ?? [],
-          playerStreak: saved.playerStreak ?? 0,
-        }
-      : createNewGame(board, mode, difficultyMode, isDaily, extraBonusCells);
+    const saved = loadGameSave(saveKey, accountId);
+    const nextGame: SavedGameState =
+      isSavedGameValidForBoard(saved, board) && hasPlayerMadeProgress(saved)
+        ? normalizeLoadedGame(saved, puzzle)
+        : createNewGame(board, mode, difficultyMode, isDaily, extraBonusCells);
 
     setGame(nextGame);
     setDisplayPlayerScore(nextGame.playerScore);
@@ -386,6 +439,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     setShowPatienceModal(false);
     setShowCluePopover(false);
     setShowScorePopover(false);
+    setShowAiPopover(false);
+    setShowBagModal(false);
+    setShowNewGridConfirm(false);
+    setShowSwapModal(false);
+    setPencilMode(false);
     setLastTurnBreakdown(null);
     setPendingMap({});
     setSelectedTileId(null);
@@ -399,16 +457,17 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     setFeedback(null);
     setAiThinking(false);
     finishedReportedRef.current = false;
-  }, [board, puzzle, mode, difficultyMode, isDaily, saveKey, doublePointsActive, noPenaltyActive, extraBonusCells]);
+  }, [accountId, board, puzzle, mode, difficultyMode, isDaily, saveKey, doublePointsActive, noPenaltyActive, extraBonusCells]);
 
   useEffect(() => {
     submittingRef.current = false;
-    if (game.finished) {
-      deleteGameSave(saveKey);
+    // `new_unless_played`: only persist once the player has actually placed >= 1 letter or advanced a turn.
+    if (game.finished || !hasPlayerMadeProgress(game)) {
+      deleteGameSave(saveKey, accountId);
     } else {
-      saveGameState(saveKey, { ...game, updatedAt: Date.now() });
+      saveGameState(saveKey, { ...game, puzzleSnapshot: puzzle, updatedAt: Date.now() }, accountId);
     }
-  }, [game, saveKey]);
+  }, [accountId, game, puzzle, saveKey]);
 
   const starTarget3 = useMemo(
     () => Math.max(24, Math.round(board.letterCells.length * 1.15)),
@@ -432,6 +491,22 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   useEffect(() => {
     if (!onRegisterBackHandler) return;
     onRegisterBackHandler(() => {
+      if (showNewGridConfirm) {
+        setShowNewGridConfirm(false);
+        return true;
+      }
+      if (showSwapModal) {
+        setShowSwapModal(false);
+        return true;
+      }
+      if (showBagModal) {
+        setShowBagModal(false);
+        return true;
+      }
+      if (pencilMode) {
+        setPencilMode(false);
+        return true;
+      }
       if (showPatienceModal) {
         setShowPatienceModal(false);
         return true;
@@ -444,12 +519,27 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         setShowScorePopover(false);
         return true;
       }
+      if (showAiPopover) {
+        setShowAiPopover(false);
+        return true;
+      }
       playTap();
       onBackHome();
       return true;
     });
     return () => onRegisterBackHandler(null);
-  }, [onBackHome, onRegisterBackHandler, showCluePopover, showPatienceModal, showScorePopover]);
+  }, [
+    onBackHome,
+    onRegisterBackHandler,
+    pencilMode,
+    showAiPopover,
+    showBagModal,
+    showCluePopover,
+    showNewGridConfirm,
+    showPatienceModal,
+    showScorePopover,
+    showSwapModal,
+  ]);
 
   const xpEarned = useMemo(() => {
     const base = Math.max(25, game.playerScore);
@@ -704,6 +794,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         }
       }
 
+      if (pencilMode) {
+        if (!game.lockedCells[key] && !pendingMap[key]) {
+          playTap();
+          setFocusedCellKey(key);
+        }
+        return;
+      }
+
       if (!isPlayerTurn) return;
 
       if (game.lockedCells[key]) {
@@ -742,10 +840,34 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       game.lockedCells,
       game.playerRack,
       isPlayerTurn,
+      pencilMode,
       pendingMap,
       placeTileOnCell,
       selectedTileId,
     ]
+  );
+
+  const handlePencilLetter = useCallback(
+    (letter: string | null) => {
+      playTap();
+      let targetKey = focusedCellKey;
+      if (!targetKey || game.lockedCells[targetKey] || pendingMap[targetKey]) {
+        targetKey = findNextEmptyInWord(activeWordId, null, pendingMap);
+      }
+      if (!targetKey || game.lockedCells[targetKey] || pendingMap[targetKey]) return;
+      const finalKey = targetKey;
+      setGame((prev) => {
+        const nextNotes = { ...(prev.pencilNotes ?? {}) };
+        if (letter) nextNotes[finalKey] = letter;
+        else delete nextNotes[finalKey];
+        return { ...prev, pencilNotes: nextNotes };
+      });
+      if (letter) {
+        const nextEmpty = findNextEmptyInWord(activeWordId, finalKey, pendingMap);
+        if (nextEmpty) setFocusedCellKey(nextEmpty);
+      }
+    },
+    [activeWordId, findNextEmptyInWord, focusedCellKey, game.lockedCells, pendingMap]
   );
 
   const handleClickRackTile = useCallback(
@@ -869,16 +991,23 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     showFeedback(fmt(t.hintPlaced, { letter: hint.tile.letter }), 'accent');
   }, [activeWordId, board, game.lockedCells, game.playerRack, pendingMap, showFeedback, t.hintPlaced]);
 
-  const executeShuffle = useCallback(() => {
-    playTap();
-    setPendingMap({});
-    setSelectedTileId(null);
-    setGame((prev) => {
-      const exchanged = exchangeRackWithBag(prev.playerRack, prev.bag);
-      return { ...prev, playerRack: exchanged.rack, bag: exchanged.bag };
-    });
-    showFeedback(game.bag.length > 0 ? t.rackRenewed : t.lettersShuffled, 'accent');
-  }, [game.bag.length, showFeedback, t.lettersShuffled, t.rackRenewed]);
+  const executeSelectiveSwap = useCallback(
+    (tileIds: string[]) => {
+      playTap();
+      setPendingMap({});
+      setSelectedTileId(null);
+      setShowSwapModal(false);
+      setGame((prev) => {
+        if (prev.bag.length === 0) {
+          return { ...prev, playerRack: shuffleArray(prev.playerRack) };
+        }
+        const exchanged = exchangeSelectedTiles(prev.playerRack, tileIds, prev.bag);
+        return { ...prev, playerRack: exchanged.rack, bag: exchanged.bag };
+      });
+      showFeedback(game.bag.length > 0 ? t.rackRenewed : t.swapEmptyBag, 'accent');
+    },
+    [game.bag.length, showFeedback, t.rackRenewed, t.swapEmptyBag]
+  );
 
   const executeWordReveal = useCallback(() => {
     const targetWord =
@@ -922,6 +1051,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     }
 
     const refilledPlayer = refillRack(nextPlayerRack, nextBag, 5);
+    const refilledAi =
+      game.mode === 'duel'
+        ? refillRack(nextAiRack, refilledPlayer.bag, 5)
+        : { rack: [] as Tile[], bag: refilledPlayer.bag };
 
     const completedSet = new Set(game.completedWordIds);
     const newlyCompleted: PuzzleWord[] = [];
@@ -938,9 +1071,19 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       onWordsLearned(newlyCompleted.filter((w) => !w.isPartial));
     }
 
+    const dwSet = new Set(game.doubleWordCellKeys ?? []);
+    let doubleWordBonus = 0;
+    const doubleWordWords: string[] = [];
+    for (const w of newlyCompleted) {
+      if (board.wordCells[w.id].some((k) => dwSet.has(k))) {
+        doubleWordBonus += w.word.length;
+        doubleWordWords.push(w.word);
+      }
+    }
+
     const letterPts = missingKeys.length;
     const wordPts = newlyCompleted.reduce((s, w) => s + w.word.length, 0);
-    const bonus = letterPts + wordPts;
+    const bonus = letterPts + wordPts + doubleWordBonus;
     const isBoardFull = Object.keys(nextLocked).length >= board.letterCells.length;
 
     setLastTurnBreakdown({
@@ -953,6 +1096,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       bonusCellPoints: 0,
       completedWords: newlyCompleted,
       wordBonus: wordPts,
+      doubleWordBonus,
+      doubleWordWords,
       streakCount: game.playerStreak,
       streakBonus: 0,
       streakMultiplier: 1,
@@ -969,10 +1114,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     setGame((prev) => ({
       ...prev,
       lockedCells: nextLocked,
+      pencilNotes: stripPencilKeys(prev.pencilNotes, missingKeys),
       completedWordIds: [...completedSet],
       playerRack: refilledPlayer.rack,
-      aiRack: [],
-      bag: refilledPlayer.bag,
+      aiRack: refilledAi.rack,
+      bag: refilledAi.bag,
       playerScore: prev.playerScore + bonus,
       playerWordsCompleted: prev.playerWordsCompleted + newlyCompleted.length,
       playerBestTurn: Math.max(prev.playerBestTurn, bonus),
@@ -993,12 +1139,27 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
   const handleShuffleButton = () => {
     if (!isPlayerTurn) return;
-    if (settings.isSubscribed) return executeShuffle();
+    playTap();
+    if (game.bag.length === 0) {
+      executeSelectiveSwap([]);
+      return;
+    }
+    const maxSwap = Math.min(game.playerRack.length, game.bag.length);
+    setSwapSelectedIds(game.playerRack.slice(0, maxSwap).map((tk) => tk.id));
+    setPencilMode(false);
+    setShowSwapModal(true);
+  };
+
+  const handleConfirmSelectiveSwap = () => {
+    if (!isPlayerTurn || swapSelectedIds.length === 0) return;
+    const ids = [...swapSelectedIds];
+    if (settings.isSubscribed) return executeSelectiveSwap(ids);
     if (settings.freeShuffles > 0) {
       onConsumeShuffle();
-      return executeShuffle();
+      return executeSelectiveSwap(ids);
     }
-    onRequestRewardGate('shuffle', () => executeShuffle());
+    setShowSwapModal(false);
+    onRequestRewardGate('shuffle', () => executeSelectiveSwap(ids));
   };
 
   const handleWordRevealButton = () => {
@@ -1022,29 +1183,98 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         return;
       }
 
-      setAiThinking(true);
-      const mergedBag = [...stateBeforeAi.bag, ...stateBeforeAi.aiRack];
-      const aiMoves = computeAiMove(
-        board,
-        stateBeforeAi.lockedCells,
-        stateBeforeAi.completedWordIds,
-        mergedBag,
-        stateBeforeAi.playerRack,
-        stateBeforeAi.difficultyMode,
-        stateBeforeAi.playerScore,
-        stateBeforeAi.aiScore,
-        stateBeforeAi.bonusCellKeys
-      );
+      const aiCfg = DIFFICULTY_MODES[stateBeforeAi.difficultyMode];
 
-      if (aiMoves.length === 0) {
+      // Ensure AI plays strictly from its own blind `aiRack` (top up if a legacy save had an empty rack with bag > 0)
+      let workingAiRack = [...(stateBeforeAi.aiRack ?? [])];
+      let workingBag = [...(stateBeforeAi.bag ?? [])];
+      if (workingAiRack.length === 0 && workingBag.length > 0) {
+        const dealt = refillRack([], workingBag, 5);
+        workingAiRack = dealt.rack;
+        workingBag = dealt.bag;
+      }
+
+      if (workingAiRack.length === 0) {
+        // AI has no tiles left and bag is empty -> hand turn back to player cleanly
         setAiThinking(false);
-        setGame((prev) => ({ ...prev, turn: 'player' }));
+        showFeedback(fmt(t.aiPassedToast, { ai: aiCfg.aiName }), 'gold');
+        setGame((prev) => ({
+          ...prev,
+          turn: 'player',
+          lastAiSwapped: false,
+          lastAiSummary: {
+            action: 'pass',
+            tileCount: 0,
+            points: 0,
+            completedWords: [],
+            fullRack: false,
+            doubleWordHit: false,
+            bonusCount: 0,
+            turnNumber: stateBeforeAi.turnNumber,
+          },
+          updatedAt: Date.now(),
+        }));
         return;
       }
 
-      const startDelay = 2000;
-      const flightMs = 420;
-      const stepDelay = 640;
+      setAiThinking(true);
+      const decision = computeAiMove(
+        board,
+        stateBeforeAi.lockedCells,
+        stateBeforeAi.completedWordIds,
+        workingAiRack,
+        workingBag.length,
+        stateBeforeAi.difficultyMode,
+        stateBeforeAi.bonusCellKeys,
+        stateBeforeAi.doubleWordCellKeys ?? [],
+        !stateBeforeAi.lastAiSwapped
+      );
+
+      if (decision.action === 'pass') {
+        setAiThinking(false);
+        setGame((prev) => ({ ...prev, turn: 'player', lastAiSwapped: false }));
+        return;
+      }
+
+      if (decision.action === 'swap') {
+        const swapTimer = window.setTimeout(() => {
+          const exchanged = exchangeSelectedTiles(workingAiRack, decision.tileIds, workingBag);
+          playTap();
+          showFeedback(
+            fmt(t.aiSwappedToast, { ai: aiCfg.aiName, n: exchanged.swappedCount }),
+            'gold'
+          );
+          const summary: LastAiSummary = {
+            action: 'swap',
+            tileCount: exchanged.swappedCount,
+            points: 0,
+            completedWords: [],
+            fullRack: false,
+            doubleWordHit: false,
+            bonusCount: 0,
+            turnNumber: stateBeforeAi.turnNumber,
+          };
+          setGame({
+            ...stateBeforeAi,
+            aiRack: exchanged.rack,
+            bag: exchanged.bag,
+            turn: 'player',
+            turnNumber: stateBeforeAi.turnNumber + 1,
+            lastAiSwapped: true,
+            lastAiSummary: summary,
+            updatedAt: Date.now(),
+          });
+          setAiThinking(false);
+        }, 1050);
+        aiTimersRef.current.push(swapTimer);
+        return;
+      }
+
+      const aiMoves = decision.placements;
+      const aiRackSizeAtStart = workingAiRack.length;
+      const startDelay = 1150;
+      const flightMs = 380;
+      const stepDelay = 520;
       const placedKeys: string[] = [];
 
       aiMoves.forEach((move, idx) => {
@@ -1098,6 +1328,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               ...prev.lockedCells,
               [move.cellKey]: { letter: move.tile.letter, owner: 'ai' },
             },
+            pencilNotes: stripPencilKeys(prev.pencilNotes, [move.cellKey]),
           }));
         }, launchAt + flightMs);
         aiTimersRef.current.push(landTimer);
@@ -1112,23 +1343,18 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           stateBeforeAi.completedWordIds,
           aiMoves,
           'ai',
-          5,
-          stateBeforeAi.bonusCellKeys
+          aiRackSizeAtStart,
+          stateBeforeAi.bonusCellKeys,
+          0,
+          false,
+          false,
+          stateBeforeAi.doubleWordCellKeys ?? []
         );
 
-        const nextBag = [...mergedBag];
-        const nextPlayerRack = [...stateBeforeAi.playerRack];
-        for (const placed of evalRes.correct) {
-          const ch = placed.tile.letter;
-          const bIdx = nextBag.findIndex((tk) => tk.letter === ch);
-          if (bIdx !== -1) {
-            nextBag.splice(bIdx, 1);
-          } else {
-            const pIdx = nextPlayerRack.findIndex((tk) => tk.letter === ch);
-            if (pIdx !== -1) nextPlayerRack.splice(pIdx, 1);
-          }
-        }
-        const refilledPlayer = refillRack(nextPlayerRack, nextBag, 5);
+        // Remove played tiles strictly from AI's own blind rack and refill ONLY from `bag` (NEVER touch `playerRack`!)
+        const usedAiIds = new Set(evalRes.correct.map((c) => c.tile.id));
+        const remainingAiRack = workingAiRack.filter((tk) => !usedAiIds.has(tk.id));
+        const refilledAi = refillRack(remainingAiRack, workingBag, 5);
         const isBoardFull = Object.keys(evalRes.nextLocked).length >= board.letterCells.length;
 
         if (evalRes.breakdown.completedWords.length > 0) {
@@ -1138,7 +1364,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           window.setTimeout(() => setCelebratingCellKeys([]), 700);
         }
 
-        const aiCfg = DIFFICULTY_MODES[stateBeforeAi.difficultyMode];
         setAiScorePopKey((k) => k + 1);
         const aiBonusSet = new Set(stateBeforeAi.bonusCellKeys ?? []);
         const aiOrbItems = evalRes.correct.map((c) => ({
@@ -1150,43 +1375,74 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           for (const w of evalRes.breakdown.completedWords) {
             aiOrbItems.push({ cellKey: lastAiKey, label: `+${w.word.length}` });
           }
+          if (evalRes.breakdown.doubleWordBonus > 0) {
+            aiOrbItems.push({ cellKey: lastAiKey, label: `×2M +${evalRes.breakdown.doubleWordBonus}` });
+          }
           if (evalRes.breakdown.fullRackBonus > 0) {
             aiOrbItems.push({ cellKey: lastAiKey, label: `+${evalRes.breakdown.fullRackBonus}` });
           }
         }
         launchPointOrbs(aiOrbItems, 'ai');
-        showFeedback(
-          `${aiCfg.aiName} +${evalRes.breakdown.totalPoints} pts${
-            evalRes.breakdown.fullRackBonus > 0
+        const extraTag =
+          evalRes.breakdown.doubleWordBonus > 0
+            ? ' · ×2M'
+            : evalRes.breakdown.fullRackBonus > 0
               ? ` · ${t.fullRack}`
               : evalRes.breakdown.bonusCellPoints > 0
                 ? ' (★)'
-                : ''
-          }`,
+                : '';
+        showFeedback(
+          `${fmt(t.aiPlayedSummary, {
+            ai: aiCfg.aiName,
+            n: evalRes.correct.length,
+            pts: evalRes.breakdown.totalPoints,
+          })}${extraTag}`,
           'gold'
         );
+
+        const summary: LastAiSummary = {
+          action: 'play',
+          tileCount: evalRes.correct.length,
+          points: evalRes.breakdown.totalPoints,
+          completedWords: evalRes.breakdown.completedWords.map((w) => w.word),
+          fullRack: evalRes.breakdown.fullRackBonus > 0,
+          doubleWordHit: evalRes.breakdown.doubleWordBonus > 0,
+          bonusCount: evalRes.breakdown.bonusCellCount,
+          turnNumber: stateBeforeAi.turnNumber,
+        };
+
+        // Endgame race safety: if player has 0 tiles & bag is empty while AI still holds tiles, AI continues cleanly
+        const playerOutOfTiles = stateBeforeAi.playerRack.length === 0 && refilledAi.bag.length === 0;
+        const nextTurn: 'player' | 'ai' =
+          !isBoardFull && playerOutOfTiles && refilledAi.rack.length > 0 ? 'ai' : 'player';
 
         const nextState: SavedGameState = {
           ...stateBeforeAi,
           lockedCells: evalRes.nextLocked,
+          pencilNotes: stripPencilKeys(
+            stateBeforeAi.pencilNotes,
+            evalRes.correct.map((c) => c.cellKey)
+          ),
           completedWordIds: evalRes.nextCompletedWordIds,
-          playerRack: refilledPlayer.rack,
-          aiRack: [],
-          bag: refilledPlayer.bag,
+          playerRack: stateBeforeAi.playerRack,
+          aiRack: refilledAi.rack,
+          bag: refilledAi.bag,
           aiScore: stateBeforeAi.aiScore + evalRes.breakdown.totalPoints,
-          turn: 'player',
+          turn: nextTurn,
           finished: isBoardFull,
           turnNumber: stateBeforeAi.turnNumber + 1,
+          lastAiSwapped: false,
+          lastAiSummary: summary,
           updatedAt: Date.now(),
         };
 
         setGame(nextState);
         setAiThinking(false);
-      }, startDelay + (aiMoves.length - 1) * stepDelay + flightMs + 300);
+      }, startDelay + (aiMoves.length - 1) * stepDelay + flightMs + 280);
 
       aiTimersRef.current.push(finishTimerId);
     },
-    [board, launchPointOrbs, showFeedback, t.fullRack]
+    [board, launchPointOrbs, showFeedback, t.aiPassedToast, t.aiPlayedSummary, t.aiSwappedToast, t.fullRack]
   );
 
   useEffect(() => {
@@ -1204,7 +1460,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     setGame((prev) => ({
       ...prev,
       playerStreak: 0,
-      turn: 'ai',
+      turn: prev.mode === 'duel' && (prev.aiRack.length > 0 || prev.bag.length > 0) ? 'ai' : 'player',
       turnNumber: prev.turnNumber + 1,
       updatedAt: Date.now(),
     }));
@@ -1240,7 +1496,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       game.bonusCellKeys,
       game.playerStreak,
       matchDouble,
-      matchShield
+      matchShield,
+      game.doubleWordCellKeys ?? []
     );
 
     const b = evalRes.breakdown;
@@ -1269,6 +1526,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       for (const w of b.completedWords) {
         playerOrbs.push({ cellKey: lastCorrectKey, label: `+${w.word.length * mult}` });
       }
+      if (b.doubleWordBonus > 0) {
+        playerOrbs.push({ cellKey: lastCorrectKey, label: `×2M +${b.doubleWordBonus * mult}` });
+      }
       if (b.fullRackBonus > 0) {
         playerOrbs.push({ cellKey: lastCorrectKey, label: `+${b.fullRackBonus * mult}` });
       }
@@ -1294,12 +1554,16 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         ? t.shieldBlocked
         : `−${b.wrongPenalty} pt${b.wrongPenalty > 1 ? 's' : ''} (${evalRes.wrong.length} ${missedWord})`;
       if (game.mode === 'duel') {
-        showFeedback(`${penText} · ${fmt(t.aiTurnNote, { name: diffConfig.aiName })}`, 'rose');
+        const aiCanAct = game.aiRack.length > 0 || game.bag.length > 0;
+        showFeedback(
+          aiCanAct ? `${penText} · ${fmt(t.aiTurnNote, { name: diffConfig.aiName })}` : penText,
+          'rose'
+        );
         setGame((prev) => ({
           ...prev,
           playerScore: nextPlayerScore,
           playerStreak: 0,
-          turn: 'ai',
+          turn: aiCanAct ? 'ai' : 'player',
           turnNumber: prev.turnNumber + 1,
           updatedAt: Date.now(),
         }));
@@ -1387,14 +1651,19 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
     showFeedback(buildBreakdownReceipt(b, t), b.totalPoints < 0 ? 'rose' : 'accent');
 
-    const nextTurn = isBoardFull || game.mode === 'solo' ? 'player' : 'ai';
+    const aiCanAct = game.mode === 'duel' && (game.aiRack.length > 0 || refilled.bag.length > 0);
+    const nextTurn = isBoardFull || !aiCanAct ? 'player' : 'ai';
 
     setGame({
       ...game,
       lockedCells: evalRes.nextLocked,
+      pencilNotes: stripPencilKeys(
+        game.pencilNotes,
+        evalRes.correct.map((c) => c.cellKey)
+      ),
       completedWordIds: evalRes.nextCompletedWordIds,
       playerRack: refilled.rack,
-      aiRack: [],
+      aiRack: game.aiRack,
       bag: refilled.bag,
       playerScore: nextPlayerScore,
       playerStreak: nextStreak,
@@ -1413,8 +1682,12 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     aiTimersRef.current.forEach((id) => window.clearTimeout(id));
     aiTimersRef.current = [];
     submittingRef.current = false;
-    deleteGameSave(saveKey);
+    deleteGameSave(saveKey, accountId);
     finishedReportedRef.current = false;
+    if (onRequestNewPuzzle) {
+      onRequestNewPuzzle();
+      return;
+    }
     setMatchDouble(false);
     setMatchShield(false);
     setBestMatchStreak(0);
@@ -1463,6 +1736,31 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     [board.wordMap, game.completedWordIds]
   );
 
+  // Combined unseen tile counts (bag in Solo; bag + AI's hidden rack in Duel — never leaks AI's exact hand!)
+  const unseenCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    const pool = mode === 'duel' ? [...game.bag, ...game.aiRack] : game.bag;
+    for (const tk of pool) {
+      map.set(tk.letter, (map.get(tk.letter) ?? 0) + 1);
+    }
+    return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [game.aiRack, game.bag, mode]);
+
+  const unseenTotal = mode === 'duel' ? game.bag.length + game.aiRack.length : game.bag.length;
+
+  const handleClickNewGrid = () => {
+    if (!onRequestNewPuzzle) return;
+    playTap();
+    setShowCluePopover(false);
+    setShowScorePopover(false);
+    setShowAiPopover(false);
+    if (hasPlayerMadeProgress(game) || pendingCount > 0) {
+      setShowNewGridConfirm(true);
+    } else {
+      onRequestNewPuzzle();
+    }
+  };
+
   return (
     <div
       style={{ backgroundColor: 'var(--lx-board-bg)', color: 'var(--lx-text)' }}
@@ -1501,17 +1799,30 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            playTap();
-            onOpenSettings();
-          }}
-          className="w-9 h-9 rounded-full game-btn-circle flex items-center justify-center shrink-0 cursor-pointer"
-          aria-label={t.settings}
-        >
-          <SettingsGameIcon className="w-5 h-5" />
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onRequestNewPuzzle && (
+            <button
+              type="button"
+              onClick={handleClickNewGrid}
+              className="w-8.5 h-8.5 rounded-full game-btn-circle flex items-center justify-center shrink-0 cursor-pointer"
+              aria-label={t.newGrid}
+              title={t.newGrid}
+            >
+              <RefreshCw className="w-4 h-4" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              playTap();
+              onOpenSettings();
+            }}
+            className="w-8.5 h-8.5 rounded-full game-btn-circle flex items-center justify-center shrink-0 cursor-pointer"
+            aria-label={t.settings}
+          >
+            <SettingsGameIcon className="w-5 h-5" />
+          </button>
+        </div>
       </header>
 
       {/* Scoreboard + Glossy Striped 3-Star Progress Bar */}
@@ -1532,6 +1843,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 onClick={() => {
                   playTap();
                   setShowCluePopover(false);
+                  setShowAiPopover(false);
                   setShowScorePopover((v) => !v);
                 }}
                 aria-label={t.lastTurnTitle}
@@ -1554,23 +1866,57 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               <span
                 key={`as-${aiScorePopKey}`}
                 ref={aiBadgeRef}
+                role="button"
+                tabIndex={0}
+                onClick={() => {
+                  playTap();
+                  setShowCluePopover(false);
+                  setShowScorePopover(false);
+                  setShowAiPopover((v) => !v);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setShowAiPopover((v) => !v);
+                  }
+                }}
+                aria-label={fmt(t.aiLastMoveTitle, { ai: diffConfig.aiName })}
                 style={{
                   backgroundColor: game.turn === 'ai' ? 'var(--lx-gold-soft)' : 'var(--lx-surface-muted)',
                   color: game.turn === 'ai' ? 'var(--lx-gold)' : 'var(--lx-text-secondary)',
                   border: game.turn === 'ai' ? '2px solid var(--lx-gold)' : '1.5px solid var(--lx-border)',
                 }}
-                className={`min-w-[50px] h-[30px] px-2 rounded-[9px] flex items-center justify-center text-[16px] font-black tabular-nums transition-all ${
+                className={`min-w-[50px] h-[30px] px-2 rounded-[9px] flex items-center justify-center text-[16px] font-black tabular-nums cursor-pointer active:scale-95 transition-all ${
                   aiScorePopKey > 0 ? 'animate-score-pop' : ''
                 }`}
               >
                 {displayAiScore}
               </span>
-              <span
-                style={{ color: game.turn === 'ai' ? 'var(--lx-text)' : 'var(--lx-text-muted)' }}
-                className="font-extrabold truncate max-w-[68px]"
-              >
-                {diffConfig.aiName}
-              </span>
+              <div className="flex flex-col items-start leading-none max-w-[70px]">
+                <span
+                  style={{ color: game.turn === 'ai' ? 'var(--lx-text)' : 'var(--lx-text-muted)' }}
+                  className="font-extrabold truncate w-full text-[13px]"
+                >
+                  {diffConfig.aiName}
+                </span>
+                <span
+                  className="flex items-center gap-[2px] mt-[2px]"
+                  aria-label={fmt(t.aiTilesCount, { n: game.aiRack.length })}
+                >
+                  {Array.from({ length: 5 }).map((_, i) => (
+                    <span
+                      key={i}
+                      style={{
+                        backgroundColor:
+                          i < game.aiRack.length
+                            ? 'var(--lx-gold)'
+                            : 'color-mix(in srgb, var(--lx-border) 65%, transparent)',
+                      }}
+                      className="w-[4.5px] h-[6px] rounded-[1.5px] block"
+                    />
+                  ))}
+                </span>
+              </div>
             </div>
           ) : (
             <div style={{ color: 'var(--lx-text-secondary)' }} className="flex items-center gap-2.5 text-[13px] font-bold">
@@ -1596,9 +1942,6 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               <span>
                 {completedMultiCount}/{totalWords} {t.words}
               </span>
-              <span>
-                {t.bag} : {game.bag.length}
-              </span>
             </div>
           )}
 
@@ -1613,8 +1956,31 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           )}
         </div>
 
-        {/* Glossy Striped 3-Star Progress Bar */}
-        <div className="max-w-[244px] mx-auto flex items-center gap-2">
+        {/* Bag Peek Pill + Glossy Striped 3-Star Progress Bar + Pencil Toggle (same single row -> 0px extra height!) */}
+        <div className="max-w-[356px] mx-auto flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              playTap();
+              setShowScorePopover(false);
+              setShowAiPopover(false);
+              setShowCluePopover(false);
+              setShowBagModal(true);
+            }}
+            style={{
+              backgroundColor: 'var(--lx-surface)',
+              border: '1.5px solid var(--lx-border)',
+              color: 'var(--lx-text-secondary)',
+            }}
+            className="h-[22px] px-2 rounded-full inline-flex items-center gap-1 text-[10px] font-black tabular-nums shrink-0 cursor-pointer active:scale-95 transition"
+            aria-label={`${t.bagLabel} ${game.bag.length}`}
+          >
+            <Package className="w-3 h-3 opacity-75" />
+            <span>
+              {t.bagLabel} · {game.bag.length}
+            </span>
+          </button>
+
           <div className="game-bar-track flex-1 h-[9px]">
             <div
               style={{ width: `${Math.max(starProgressPct > 0 ? 6 : 0, starProgressPct)}%` }}
@@ -1625,10 +1991,90 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           </div>
           <div className="flex items-center gap-0.5 shrink-0">
             {[1, 2, 3].map((n) => (
-              <StarGameIcon key={n} className="w-4 h-4" active={earnedStars >= n} />
+              <StarGameIcon key={n} className="w-3.5 h-3.5" active={earnedStars >= n} />
             ))}
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              playTap();
+              setShowScorePopover(false);
+              setShowAiPopover(false);
+              setShowCluePopover(false);
+              setSelectedTileId(null);
+              setPencilMode((v) => !v);
+            }}
+            style={{
+              backgroundColor: pencilMode ? '#D97706' : 'var(--lx-surface)',
+              border: pencilMode ? '1.5px solid #B45309' : '1.5px solid var(--lx-border)',
+              color: pencilMode ? '#FFFFFF' : 'var(--lx-text-secondary)',
+            }}
+            className="h-[22px] px-2 rounded-full inline-flex items-center gap-1 text-[10px] font-black shrink-0 cursor-pointer active:scale-95 transition"
+            aria-pressed={pencilMode}
+            aria-label={t.pencilMode}
+          >
+            <Pencil className="w-3 h-3" />
+            <span>{t.pencilMode}</span>
+          </button>
         </div>
+
+        {/* Floating AI Last-Turn Transparency Popover (overlay — never shifts grid) */}
+        {showAiPopover && mode === 'duel' && (
+          <div
+            style={{ backgroundColor: 'var(--lx-surface)', border: '2px solid var(--lx-gold)' }}
+            className="absolute right-3 top-full mt-1 z-40 w-[min(270px,calc(100%-24px))] rounded-[16px] p-3 shadow-xl space-y-2 animate-tile-pop"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[12px] font-black uppercase tracking-wide truncate">
+                  {fmt(t.aiLastMoveTitle, { ai: diffConfig.aiName })}
+                </p>
+                <p className="text-[10px] font-extrabold text-amber-700 dark:text-amber-300">
+                  {t.aiFairBadge} · {fmt(t.aiTilesCount, { n: game.aiRack.length })}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAiPopover(false)}
+                className="w-6 h-6 rounded-full flex items-center justify-center opacity-70 hover:opacity-100 cursor-pointer"
+                aria-label={t.close}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {!game.lastAiSummary ? (
+              <p style={{ color: 'var(--lx-text-muted)' }} className="text-[12px] font-medium">
+                {t.noTurnYet}
+              </p>
+            ) : game.lastAiSummary.action === 'swap' ? (
+              <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[12px] font-semibold">
+                {fmt(t.aiSwappedToast, { ai: diffConfig.aiName, n: game.lastAiSummary.tileCount })}
+              </p>
+            ) : game.lastAiSummary.action === 'pass' ? (
+              <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[12px] font-semibold">
+                {fmt(t.aiPassedToast, { ai: diffConfig.aiName })}
+              </p>
+            ) : (
+              <div className="space-y-1 text-[12px] font-semibold">
+                <div className="flex justify-between">
+                  <span style={{ color: 'var(--lx-text-secondary)' }}>
+                    {fmt(t.aiPlayedSummary, {
+                      ai: diffConfig.aiName,
+                      n: game.lastAiSummary.tileCount,
+                      pts: game.lastAiSummary.points,
+                    })}
+                  </span>
+                </div>
+                {game.lastAiSummary.completedWords.length > 0 && (
+                  <p className="text-[11.5px] font-extrabold text-amber-700 dark:text-amber-300">
+                    {game.lastAiSummary.completedWords.map((w) => `« ${w} »`).join(' · ')}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Floating Last-Turn Score Breakdown Popover (overlay — never shifts grid) */}
         {showScorePopover && (
@@ -1672,6 +2118,19 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                     <span className="font-black tabular-nums text-[#1E7E5D]">+{w.word.length}</span>
                   </div>
                 ))}
+                {lastTurnBreakdown.doubleWordBonus > 0 && (
+                  <div className="flex justify-between">
+                    <span className="font-extrabold text-amber-700 dark:text-amber-300">
+                      {t.doubleWordLabel}
+                      {lastTurnBreakdown.doubleWordWords.length > 0
+                        ? ` (${lastTurnBreakdown.doubleWordWords.join(', ')})`
+                        : ''}
+                    </span>
+                    <span className="font-black tabular-nums text-[#D4811B]">
+                      +{lastTurnBreakdown.doubleWordBonus}
+                    </span>
+                  </div>
+                )}
                 {lastTurnBreakdown.bonusCellPoints > 0 && (
                   <div className="flex justify-between">
                     <span style={{ color: 'var(--lx-text-secondary)' }}>
@@ -1890,6 +2349,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           lang={settings.language}
           clueAriaPrefix={t.clueAria}
           bonusCellKeys={game.bonusCellKeys}
+          doubleWordCellKeys={game.doubleWordCellKeys ?? []}
+          pencilNotes={game.pencilNotes ?? {}}
+          pencilMode={pencilMode}
           lockedCells={game.lockedCells}
           pendingMap={pendingMap}
           completedWordIds={game.completedWordIds}
@@ -2130,6 +2592,282 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           }}
         >
           {flyingAiTile.letter}
+        </div>
+      )}
+
+      {/* Mode Crayon (Draft Notes) Floating A-Z Overlay — never shifts the board! */}
+      {pencilMode && !game.finished && (
+        <div
+          style={{
+            backgroundColor: 'var(--lx-surface)',
+            borderTop: '2px solid #D97706',
+            boxShadow: '0 -8px 24px rgba(0,0,0,0.18)',
+          }}
+          className="fixed inset-x-0 bottom-0 z-40 pb-safe px-2 pt-2 pb-2.5 animate-sheet-up"
+        >
+          <div className="w-full max-w-md mx-auto space-y-1.5">
+            <div className="flex items-center justify-between gap-2 px-1">
+              <p className="text-[11px] font-extrabold text-amber-800 dark:text-amber-300 min-w-0 flex items-center gap-1">
+                <Pencil className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{t.pencilHint}</span>
+              </p>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playTap();
+                    setGame((prev) => ({ ...prev, pencilNotes: {} }));
+                  }}
+                  style={{ border: '1px solid var(--lx-border)', color: 'var(--lx-text-secondary)' }}
+                  className="px-2 py-0.5 rounded-[7px] text-[10.5px] font-extrabold cursor-pointer"
+                >
+                  {t.pencilErase}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playTap();
+                    setPencilMode(false);
+                  }}
+                  className="w-6.5 h-6.5 rounded-full game-btn-circle flex items-center justify-center cursor-pointer"
+                  aria-label={t.close}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+            {(settings.language === 'fr' ? KEYBOARD_AZERTY : KEYBOARD_QWERTY).map((row, rIdx) => (
+              <div key={rIdx} className="flex items-center justify-center gap-1">
+                {row.map((ch) => (
+                  <button
+                    key={ch}
+                    type="button"
+                    onClick={() => handlePencilLetter(ch)}
+                    style={{
+                      backgroundColor: 'var(--lx-bg)',
+                      border: '1.5px solid var(--lx-border)',
+                      color: 'var(--lx-text)',
+                    }}
+                    className="flex-1 max-w-[36px] h-[34px] rounded-[8px] text-[14px] font-black active:scale-95 transition cursor-pointer"
+                  >
+                    {ch}
+                  </button>
+                ))}
+                {rIdx === 2 && (
+                  <button
+                    type="button"
+                    onClick={() => handlePencilLetter(null)}
+                    style={{
+                      backgroundColor: '#FEF3C7',
+                      border: '1.5px solid #D97706',
+                      color: '#92400E',
+                    }}
+                    className="px-2.5 h-[34px] rounded-[8px] text-[11px] font-black inline-flex items-center gap-1 active:scale-95 cursor-pointer"
+                    aria-label={t.pencilClear}
+                  >
+                    <Delete className="w-3.5 h-3.5" />
+                    <span>{t.pencilClear}</span>
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Unseen Tile Bag Peek Modal (bag + AI hidden rack combined in Duel — zero cheating!) */}
+      {showBagModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          onClick={() => setShowBagModal(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              backgroundColor: 'var(--lx-surface)',
+              color: 'var(--lx-text)',
+              border: '2px solid var(--lx-border)',
+            }}
+            className="w-full max-w-sm rounded-[24px] p-4 shadow-xl space-y-3 animate-tile-pop"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Package className="w-5 h-5 text-[#1C6B56] shrink-0" />
+                <h2 className="text-[16px] font-black truncate">
+                  {fmt(t.bagModalTitle, { n: unseenTotal })}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowBagModal(false)}
+                className="w-8 h-8 rounded-full game-btn-circle flex items-center justify-center cursor-pointer"
+                aria-label={t.close}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[12px] font-semibold leading-snug">
+              {mode === 'duel'
+                ? fmt(t.bagUnseenNoteDuel, {
+                    bag: game.bag.length,
+                    ai: diffConfig.aiName,
+                    aiCount: game.aiRack.length,
+                  })
+                : t.bagUnseenNoteSolo}
+            </p>
+            {unseenCounts.length === 0 ? (
+              <p style={{ color: 'var(--lx-text-muted)' }} className="text-center py-4 text-[13px] font-bold">
+                {t.bagEmpty}
+              </p>
+            ) : (
+              <div className="grid grid-cols-6 gap-1.5">
+                {unseenCounts.map(([letter, count]) => (
+                  <div
+                    key={letter}
+                    style={{
+                      backgroundColor: 'var(--lx-bg)',
+                      border: '1.5px solid var(--lx-border)',
+                    }}
+                    className="rounded-[9px] py-1.5 flex flex-col items-center justify-center leading-none"
+                  >
+                    <span className="text-[15px] font-black">{letter}</span>
+                    <span style={{ color: 'var(--lx-text-muted)' }} className="text-[10px] font-extrabold mt-0.5">
+                      ×{count}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Selective 1-5 Tile Swap Modal */}
+      {showSwapModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setShowSwapModal(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              backgroundColor: 'var(--lx-surface)',
+              color: 'var(--lx-text)',
+              border: '2px solid var(--lx-border)',
+            }}
+            className="w-full max-w-md rounded-t-[26px] sm:rounded-[26px] p-4 pb-safe shadow-xl space-y-3.5 animate-sheet-up"
+          >
+            {(() => {
+              const maxSwap = Math.min(game.playerRack.length, game.bag.length);
+              return (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-[17px] font-black">
+                      {fmt(t.swapSelectTitle, { max: maxSwap })}
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playTap();
+                        setSwapSelectedIds(game.playerRack.slice(0, maxSwap).map((tk) => tk.id));
+                      }}
+                      style={{ border: '1px solid var(--lx-border)', color: 'var(--lx-accent)' }}
+                      className="px-2.5 py-1 rounded-[8px] text-[11.5px] font-black cursor-pointer"
+                    >
+                      {t.swapAllBtn}
+                    </button>
+                  </div>
+                  <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[12.5px] font-semibold">
+                    {t.swapSelectSub}
+                  </p>
+                  <div className="flex items-center justify-center gap-2.5 py-1">
+                    {game.playerRack.map((tile) => {
+                      const picked = swapSelectedIds.includes(tile.id);
+                      return (
+                        <button
+                          key={tile.id}
+                          type="button"
+                          onClick={() => {
+                            playTap();
+                            setSwapSelectedIds((prev) => {
+                              if (prev.includes(tile.id)) return prev.filter((id) => id !== tile.id);
+                              if (prev.length >= maxSwap) return [...prev.slice(1), tile.id];
+                              return [...prev, tile.id];
+                            });
+                          }}
+                          className={`w-12 h-12 rounded-[11px] flex items-center justify-center text-[22px] font-black transition cursor-pointer ${
+                            picked ? 'lx-tile-selected -translate-y-1.5 scale-105' : 'lx-tile opacity-55'
+                          }`}
+                        >
+                          {tile.letter}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setShowSwapModal(false)}
+                      className="h-11 rounded-[12px] game-btn-cream font-extrabold text-[14px] cursor-pointer"
+                    >
+                      {t.cancel}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={swapSelectedIds.length === 0}
+                      onClick={handleConfirmSelectiveSwap}
+                      className="h-11 rounded-[12px] game-btn-emerald font-black text-[14px] cursor-pointer disabled:opacity-45"
+                    >
+                      {fmt(t.swapConfirmBtn, { n: swapSelectedIds.length })}
+                    </button>
+                  </div>
+                </>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+
+      {/* Confirm "Nouvelle grille" when progress exists */}
+      {showNewGridConfirm && onRequestNewPuzzle && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          onClick={() => setShowNewGridConfirm(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              backgroundColor: 'var(--lx-surface)',
+              color: 'var(--lx-text)',
+              border: '2px solid var(--lx-border)',
+            }}
+            className="w-full max-w-sm rounded-[24px] p-5 shadow-xl space-y-3.5 animate-tile-pop"
+          >
+            <h2 className="text-[18px] font-black">{t.newGridConfirmTitle}</h2>
+            <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[13.5px] font-semibold leading-relaxed">
+              {t.newGridConfirmBody}
+            </p>
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowNewGridConfirm(false)}
+                className="h-11 rounded-[12px] game-btn-cream font-extrabold text-[14px] cursor-pointer"
+              >
+                {t.cancel}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  playTap();
+                  setShowNewGridConfirm(false);
+                  onRequestNewPuzzle();
+                }}
+                className="h-11 rounded-[12px] game-btn-emerald font-black text-[14px] cursor-pointer"
+              >
+                {t.newGridConfirmBtn}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

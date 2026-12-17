@@ -11,15 +11,19 @@ import {
 } from './engine/gameLogic';
 import { generateCampaignPuzzle, generateDailyPuzzle } from './engine/puzzleGenerator';
 import { fmt, getStrings } from './i18n/translations';
+import { consumePendingRedirectAuth } from './utils/authService';
 import { playGrandVictoryFanfare, playTap, setHapticsEnabled, setSoundEnabled, stopAllSounds } from './utils/sound';
 import {
   ACHIEVEMENTS,
   defaultCountryForLang,
+  deleteGameSave,
   getPlayerGrade,
   getTodayKey,
   hasCompletedOnboarding,
+  hasPlayerMadeProgress,
   loadActiveAccount,
   loadAllSaves,
+  loadGameSave,
   loadSettings,
   loadStats,
   markOnboardingComplete,
@@ -31,6 +35,7 @@ import {
   type SubscriptionPlan,
   type UserAccount,
   type UserSettings,
+  type WordUsageEntry,
 } from './utils/storage';
 import { DailyCalendarScreen } from './components/DailyCalendarScreen';
 import { GameScreen } from './components/GameScreen';
@@ -194,12 +199,16 @@ export function App() {
     (payload: AccountSignInPayload) => {
       const normalizedId = payload.isGuest
         ? 'guest'
-        : `acct_${(payload.email || payload.username).toLowerCase().replace(/[^a-z0-9]/g, '_')}`;
+        : payload.uid
+          ? `fb_${payload.uid}`
+          : `acct_${(payload.email || payload.username).toLowerCase().replace(/[^a-z0-9]/g, '_')}`;
 
       const nextAccount: UserAccount = {
         id: normalizedId,
         username: payload.isGuest ? getStrings(settings.language).guestMode : payload.username,
         email: payload.email,
+        photoUrl: payload.photoUrl,
+        authProvider: payload.authProvider ?? (payload.isGuest ? 'guest' : 'local'),
         country: payload.country || defaultCountryForLang(settings.language),
         countryExplicit: payload.countryExplicit ?? !payload.isGuest,
         isGuest: payload.isGuest,
@@ -226,15 +235,55 @@ export function App() {
     [settings.language]
   );
 
+  // Complete Firebase OAuth redirect sign-in if returning from a mobile browser redirect
+  useEffect(() => {
+    let active = true;
+    consumePendingRedirectAuth().then((res) => {
+      if (!active || !res) return;
+      handleCompleteOnboardingAccount({
+        uid: res.uid,
+        username: res.displayName,
+        email: res.email,
+        photoUrl: res.photoUrl,
+        authProvider: res.provider,
+        country: account.country || defaultCountryForLang(settings.language),
+        countryExplicit: true,
+        isGuest: false,
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [account.country, handleCompleteOnboardingAccount, settings.language]);
+
   const activeTier = DIFFICULTY_MODES[settings.difficultyMode].tier;
 
   const recordPuzzleWords = useCallback(
-    (words: PuzzleWord[]) => {
-      const newFullWords = words.filter((w) => w.word.length >= 3).map((w) => w.word);
+    (words: PuzzleWord[], lang: DictionaryLang) => {
+      const newFullWords = words.filter((w) => w.word.length >= 2 && !w.isPartial).map((w) => w.word.toUpperCase());
       if (newFullWords.length === 0) return;
+      const now = Date.now();
       setStats((prev) => {
-        const merged = [...new Set([...newFullWords, ...(prev.recentUsedWords ?? [])])].slice(0, 450);
-        const next = { ...prev, recentUsedWords: merged };
+        const mergedRecent = [...new Set([...newFullWords.filter((w) => w.length >= 3), ...(prev.recentUsedWords ?? [])])].slice(0, 200);
+        const nextHistory: Record<string, WordUsageEntry> = { ...(prev.wordHistory ?? {}) };
+        for (const w of newFullWords) {
+          const key = `${lang}:${w}`;
+          const cur = nextHistory[key];
+          nextHistory[key] = { count: (cur?.count ?? 0) + 1, lastAt: now };
+        }
+        // Cap LRU map at 2,500 most recent entries so localStorage stays tiny & fast
+        const keys = Object.keys(nextHistory);
+        if (keys.length > 2500) {
+          keys
+            .sort((a, b) => nextHistory[a].lastAt - nextHistory[b].lastAt)
+            .slice(0, keys.length - 2500)
+            .forEach((k) => delete nextHistory[k]);
+        }
+        const next: PlayerStats = {
+          ...prev,
+          recentUsedWords: mergedRecent,
+          wordHistory: nextHistory,
+        };
         saveStats(next, account.id);
         return next;
       });
@@ -277,21 +326,42 @@ export function App() {
   ]);
 
   const startCampaignLevel = useCallback(
-    (levelNumber: number) => {
+    (levelNumber: number, opts?: { forceNew?: boolean }) => {
       const clampedLevel = Math.max(1, Math.min(TOTAL_LEVELS, levelNumber));
+      const puzzleId = `campaign-${clampedLevel}`;
+      const saveKey = `${puzzleId}_${settings.mode}_${settings.difficultyMode}_${settings.language}`;
       stopAllSounds();
-      const puzzle = generateCampaignPuzzle(
-        clampedLevel,
-        activeTier,
-        settings.language,
-        stats.recentUsedWords ?? []
-      );
-      recordPuzzleWords(puzzle.words);
+
+      let puzzle: PuzzleDefinition | null = null;
+      if (opts?.forceNew) {
+        deleteGameSave(saveKey, account.id);
+        setSaves(loadAllSaves(account.id));
+      } else {
+        const saved = loadGameSave(saveKey, account.id);
+        if (saved && hasPlayerMadeProgress(saved) && saved.puzzleSnapshot) {
+          puzzle = saved.puzzleSnapshot;
+        } else if (saved) {
+          deleteGameSave(saveKey, account.id);
+          setSaves(loadAllSaves(account.id));
+        }
+      }
+
+      if (!puzzle) {
+        puzzle = generateCampaignPuzzle(
+          clampedLevel,
+          activeTier,
+          settings.language,
+          stats.recentUsedWords ?? [],
+          { wordHistory: stats.wordHistory }
+        );
+        recordPuzzleWords(puzzle.words, settings.language);
+      }
+
       const boosters = consumeArmedBoosters();
       const locDiff = t.difficultyModes[settings.difficultyMode].shortLabel;
       setSplashState({
         subtitle: `${t.puzzle} ${clampedLevel} · ${locDiff}`,
-        durationMs: 750,
+        durationMs: 700,
       });
       setActiveSession({
         puzzle,
@@ -301,31 +371,55 @@ export function App() {
       });
     },
     [
+      account.id,
       activeTier,
       consumeArmedBoosters,
       recordPuzzleWords,
       settings.difficultyMode,
       settings.language,
+      settings.mode,
       stats.recentUsedWords,
+      stats.wordHistory,
       t.difficultyModes,
       t.puzzle,
     ]
   );
 
   const startDailyDate = useCallback(
-    (dateKey: string) => {
+    (dateKey: string, opts?: { forceNew?: boolean }) => {
+      const puzzleId = `daily-${dateKey}`;
+      const saveKey = `${puzzleId}_${settings.mode}_${settings.difficultyMode}_${settings.language}`;
       stopAllSounds();
-      const puzzle = generateDailyPuzzle(
-        dateKey,
-        activeTier,
-        settings.language,
-        stats.recentUsedWords ?? []
-      );
-      recordPuzzleWords(puzzle.words);
+
+      let puzzle: PuzzleDefinition | null = null;
+      if (opts?.forceNew) {
+        deleteGameSave(saveKey, account.id);
+        setSaves(loadAllSaves(account.id));
+      } else {
+        const saved = loadGameSave(saveKey, account.id);
+        if (saved && hasPlayerMadeProgress(saved) && saved.puzzleSnapshot) {
+          puzzle = saved.puzzleSnapshot;
+        } else if (saved) {
+          deleteGameSave(saveKey, account.id);
+          setSaves(loadAllSaves(account.id));
+        }
+      }
+
+      if (!puzzle) {
+        puzzle = generateDailyPuzzle(
+          dateKey,
+          activeTier,
+          settings.language,
+          stats.recentUsedWords ?? [],
+          { wordHistory: stats.wordHistory }
+        );
+        recordPuzzleWords(puzzle.words, settings.language);
+      }
+
       const boosters = consumeArmedBoosters();
       setSplashState({
         subtitle: `${t.dailyChallenge} · ${puzzle.title}`,
-        durationMs: 750,
+        durationMs: 700,
       });
       setActiveSession({
         puzzle,
@@ -334,7 +428,18 @@ export function App() {
         ...boosters,
       });
     },
-    [activeTier, consumeArmedBoosters, recordPuzzleWords, settings.language, stats.recentUsedWords, t.dailyChallenge]
+    [
+      account.id,
+      activeTier,
+      consumeArmedBoosters,
+      recordPuzzleWords,
+      settings.difficultyMode,
+      settings.language,
+      settings.mode,
+      stats.recentUsedWords,
+      stats.wordHistory,
+      t.dailyChallenge,
+    ]
   );
 
   const handleClaimChapterChest = useCallback(
@@ -844,7 +949,8 @@ export function App() {
     if (activeSession) {
       return (
         <GameScreen
-          key={`${activeSession.puzzle.id}-${settings.mode}-${settings.difficultyMode}-${settings.language}-${account.id}`}
+          key={`${activeSession.puzzle.id}-${activeSession.puzzle.generationNonce ?? 'v6'}-${settings.mode}-${settings.difficultyMode}-${settings.language}-${account.id}`}
+          accountId={account.id}
           puzzle={activeSession.puzzle}
           mode={settings.mode}
           difficultyMode={settings.difficultyMode}
@@ -874,6 +980,13 @@ export function App() {
           onOpenSettings={() => setShowSettings(true)}
           onFinishGame={handleFinishGame}
           onNextPuzzle={handleNextPuzzle}
+          onRequestNewPuzzle={() => {
+            if (activeSession.isDaily && activeSession.dailyDateKey) {
+              startDailyDate(activeSession.dailyDateKey, { forceNew: true });
+            } else if (activeSession.campaignLevel) {
+              startCampaignLevel(activeSession.campaignLevel, { forceNew: true });
+            }
+          }}
           onBackHome={handleBackFromGame}
           onRegisterBackHandler={registerChildBackHandler}
         />
