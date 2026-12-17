@@ -1186,8 +1186,8 @@ export const EXTRA_FR_WORDS: [string, string, string][] = [
   ],
   [
     "CAPITAINE",
-    "Commande le navire",
-    "/illustrations/bateau.png"
+    "Célèbre poisson du Logone",
+    "/illustrations/capitaine.webp"
   ],
   [
     "CHEVALIER",

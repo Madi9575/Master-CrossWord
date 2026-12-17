@@ -261,32 +261,46 @@ export function App() {
   const recordPuzzleWords = useCallback(
     (words: PuzzleWord[], lang: DictionaryLang) => {
       const newFullWords = words.filter((w) => w.word.length >= 2 && !w.isPartial).map((w) => w.word.toUpperCase());
-      if (newFullWords.length === 0) return;
+      // Also capture 1-letter picture/word clue parent words (e.g. "NOEL", "TOUR", "OCEAN") AND exact PNG paths!
+      const singleParentWords = words
+        .filter((w) => w.isPartial && w.word.length === 1 && w.clue && !w.clue.includes('_') && !w.clue.includes(' '))
+        .map((w) => w.clue.toUpperCase().replace(/[^A-Z]/g, ''))
+        .filter((w) => w.length >= 3);
+      const shownIllustrations = [...new Set(words.map((w) => w.illustration).filter((u): u is string => Boolean(u)))];
+      if (newFullWords.length === 0 && singleParentWords.length === 0 && shownIllustrations.length === 0) return;
+
       const now = Date.now();
-      setStats((prev) => {
-        const mergedRecent = [...new Set([...newFullWords.filter((w) => w.length >= 3), ...(prev.recentUsedWords ?? [])])].slice(0, 200);
-        const nextHistory: Record<string, WordUsageEntry> = { ...(prev.wordHistory ?? {}) };
-        for (const w of newFullWords) {
-          const key = `${lang}:${w}`;
-          const cur = nextHistory[key];
-          nextHistory[key] = { count: (cur?.count ?? 0) + 1, lastAt: now };
-        }
-        // Cap LRU map at 2,500 most recent entries so localStorage stays tiny & fast
-        const keys = Object.keys(nextHistory);
-        if (keys.length > 2500) {
-          keys
-            .sort((a, b) => nextHistory[a].lastAt - nextHistory[b].lastAt)
-            .slice(0, keys.length - 2500)
-            .forEach((k) => delete nextHistory[k]);
-        }
-        const next: PlayerStats = {
-          ...prev,
-          recentUsedWords: mergedRecent,
-          wordHistory: nextHistory,
-        };
-        saveStats(next, account.id);
-        return next;
-      });
+      const latest = loadStats(account.id);
+      const mergedRecent = [
+        ...new Set([...newFullWords.filter((w) => w.length >= 3), ...singleParentWords, ...(latest.recentUsedWords ?? [])]),
+      ].slice(0, 260);
+      const nextHistory: Record<string, WordUsageEntry> = { ...(latest.wordHistory ?? {}) };
+      for (const w of new Set([...newFullWords, ...singleParentWords])) {
+        const key = `${lang}:${w}`;
+        const cur = nextHistory[key];
+        nextHistory[key] = { count: (cur?.count ?? 0) + 1, lastAt: now };
+      }
+      for (const imgUrl of shownIllustrations) {
+        const key = `img:${imgUrl}`;
+        const cur = nextHistory[key];
+        nextHistory[key] = { count: (cur?.count ?? 0) + 1, lastAt: now };
+      }
+      // Cap LRU map at 3,500 most recent entries so localStorage stays tiny & fast while keeping all img: history
+      const keys = Object.keys(nextHistory);
+      if (keys.length > 3500) {
+        keys
+          .sort((a, b) => nextHistory[a].lastAt - nextHistory[b].lastAt)
+          .slice(0, keys.length - 3500)
+          .forEach((k) => delete nextHistory[k]);
+      }
+      const next: PlayerStats = {
+        ...latest,
+        recentUsedWords: mergedRecent,
+        wordHistory: nextHistory,
+      };
+      // Persist synchronously first so rapid restarts / "Nouvelle grille" clicks always read the fresh history!
+      saveStats(next, account.id);
+      setStats((prev) => ({ ...prev, recentUsedWords: mergedRecent, wordHistory: nextHistory }));
     },
     [account.id]
   );
@@ -347,12 +361,13 @@ export function App() {
       }
 
       if (!puzzle) {
+        const latestStats = loadStats(account.id);
         puzzle = generateCampaignPuzzle(
           clampedLevel,
           activeTier,
           settings.language,
-          stats.recentUsedWords ?? [],
-          { wordHistory: stats.wordHistory }
+          latestStats.recentUsedWords ?? [],
+          { wordHistory: latestStats.wordHistory }
         );
         recordPuzzleWords(puzzle.words, settings.language);
       }
@@ -378,8 +393,6 @@ export function App() {
       settings.difficultyMode,
       settings.language,
       settings.mode,
-      stats.recentUsedWords,
-      stats.wordHistory,
       t.difficultyModes,
       t.puzzle,
     ]
@@ -406,12 +419,13 @@ export function App() {
       }
 
       if (!puzzle) {
+        const latestStats = loadStats(account.id);
         puzzle = generateDailyPuzzle(
           dateKey,
           activeTier,
           settings.language,
-          stats.recentUsedWords ?? [],
-          { wordHistory: stats.wordHistory }
+          latestStats.recentUsedWords ?? [],
+          { wordHistory: latestStats.wordHistory }
         );
         recordPuzzleWords(puzzle.words, settings.language);
       }
@@ -436,8 +450,6 @@ export function App() {
       settings.difficultyMode,
       settings.language,
       settings.mode,
-      stats.recentUsedWords,
-      stats.wordHistory,
       t.dailyChallenge,
     ]
   );

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'master-crossword-v7';
+const CACHE_NAME = 'master-crossword-v9';
 const CORE_ASSETS = [
   '/',
   '/index.html',

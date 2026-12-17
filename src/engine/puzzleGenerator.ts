@@ -194,20 +194,23 @@ function buildLangIndex(lang: DictionaryLang): LangIndex {
       artQuality: getArtQuality(e.img),
     });
 
-    // Clean single-letter clues: JUST the word or its clean illustration — NEVER "1re de" or "1re"!
+    // Clean single-letter clues: keep ALL illustrated words (lengths 3..9) + up to 48 plain words per letter
+    // so every single available PNG rotates instead of starving behind the first 16 entries!
     const ch = e.w[0];
     let fl = firstLetterClues.get(ch);
     if (!fl) {
       fl = [];
       firstLetterClues.set(ch, fl);
     }
-    if (fl.length < 16 && e.w.length >= 4 && e.w.length <= 7) {
-      const aq = getArtQuality(e.img);
+    const aq = getArtQuality(e.img);
+    const hasArt = aq >= 2 && Boolean(e.img);
+    const plainCount = hasArt ? 0 : fl.filter((item) => !item.illustration).length;
+    if ((hasArt && e.w.length >= 3 && e.w.length <= 9) || (!hasArt && plainCount < 48 && e.w.length >= 4 && e.w.length <= 7)) {
       fl.push({
         word: ch,
         parentWord: e.w,
         clue: e.w, // Clean word only (just like "ARABESQUE" / "TIMBRE" in Crossword Master!)
-        illustration: aq >= 2 ? e.img : undefined,
+        illustration: hasArt ? e.img : undefined,
         clueOverlay: undefined, // NEVER print "1re" over the image!
         isPartial: true,
         artQuality: aq,
@@ -716,51 +719,69 @@ export interface PuzzleGenOptions {
   nonce?: string;
 }
 
-function buildUsagePenaltyMap(
+interface PenaltyMaps {
+  word: Map<string, number>;
+  img: Map<string, number>;
+}
+
+function buildUsagePenaltyMaps(
   lang: DictionaryLang,
   recentWords: string[],
   wordHistory?: Record<string, WordUsageEntry>
-): Map<string, number> {
-  const map = new Map<string, number>();
+): PenaltyMaps {
+  const wordMap = new Map<string, number>();
+  const imgMap = new Map<string, number>();
 
   // Legacy flat recentWords list (index 0 = most recent)
   recentWords.forEach((raw, idx) => {
     const w = raw.toUpperCase();
     const score = idx < 36 ? 2000 - idx * 30 : Math.max(40, 800 - idx * 2);
-    map.set(w, Math.max(map.get(w) ?? 0, score));
+    wordMap.set(w, Math.max(wordMap.get(w) ?? 0, score));
   });
 
   if (wordHistory) {
     const entries: { word: string; count: number; lastAt: number }[] = [];
+    const imgEntries: { img: string; count: number; lastAt: number }[] = [];
     const prefix = `${lang}:`;
     for (const [k, v] of Object.entries(wordHistory)) {
       if (!v || v.count <= 0) continue;
-      if (k.startsWith(prefix)) {
+      if (k.startsWith('img:')) {
+        imgEntries.push({ img: k.slice(4), count: v.count, lastAt: v.lastAt });
+      } else if (k.startsWith(prefix)) {
         entries.push({ word: k.slice(prefix.length).toUpperCase(), count: v.count, lastAt: v.lastAt });
       } else if (!k.includes(':')) {
         entries.push({ word: k.toUpperCase(), count: v.count, lastAt: v.lastAt });
       }
     }
-    // Sort newest first so the most recent ~3 games receive a sharp cooldown penalty
+    // Sort newest first so the most recent ~3-4 games receive a sharp cooldown penalty
     entries.sort((a, b) => b.lastAt - a.lastAt);
     entries.forEach((e, rank) => {
-      const recency = rank < 36 ? 2400 - rank * 40 : rank < 120 ? 900 - (rank - 36) * 7 : Math.max(20, 300 - rank * 0.5);
+      const recency = rank < 48 ? 2400 - rank * 34 : rank < 160 ? 900 - (rank - 48) * 6 : Math.max(20, 300 - rank * 0.5);
       const freq = Math.min(1800, e.count * 140);
-      map.set(e.word, Math.max(map.get(e.word) ?? 0, Math.round(recency + freq)));
+      wordMap.set(e.word, Math.max(wordMap.get(e.word) ?? 0, Math.round(recency + freq)));
+    });
+    // Steep illustration-URL cooldown across the last ~60 displayed pictures (~15 consecutive games!)
+    imgEntries.sort((a, b) => b.lastAt - a.lastAt);
+    imgEntries.forEach((e, rank) => {
+      const recency = rank < 55 ? 4200 - rank * 65 : rank < 140 ? 600 - (rank - 55) * 6 : 40;
+      const freq = Math.min(1600, e.count * 180);
+      imgMap.set(e.img, Math.round(recency + freq));
     });
   }
 
-  return map;
+  return { word: wordMap, img: imgMap };
 }
 
 function solveDenseMask(
   mask: string[],
   lang: DictionaryLang,
   seed: number,
-  penaltyMap: Map<string, number>,
+  penalties: PenaltyMaps,
   strictCooldown: boolean,
   maxSteps = 26000
 ): PuzzleWord[] | null {
+  const penaltyMap = penalties.word;
+  const imgPenaltyMap = penalties.img;
   const index = buildLangIndex(lang);
   const R = mask.length;
   const C = mask[0].length;
@@ -784,9 +805,11 @@ function solveDenseMask(
       }
     }
 
-    // Add deterministic jitter inside each LRU tier so equal-penalty words shuffle unpredictably
+    // Add deterministic jitter inside each LRU tier (combining word & image recency) so equal-penalty words shuffle unpredictably
     const scored = copy.map((e) => {
-      const pen = penaltyMap.get(e.word) ?? 0;
+      const wPen = penaltyMap.get(e.word) ?? 0;
+      const iPen = e.illustration ? imgPenaltyMap.get(e.illustration) ?? 0 : 0;
+      const pen = Math.max(wPen, Math.round(iPen * 0.45));
       const tier = Math.floor(pen / 220);
       return { e, tier, jitter: rng() };
     });
@@ -884,19 +907,51 @@ function solveDenseMask(
     combined.push({ slot, entry: assignedMulti[idx]! });
   });
 
-  // Assign clean word or clean transparent illustration (ZERO "1re de"!) to the few 1-letter header cells
+  // Assign clean word or clean transparent illustration (ZERO "1re de"!) to the few 1-letter header cells,
+  // rotating strictly through least-recently-used words AND PNG URLs so the same image never repeats on restart!
+  const usedSingleImgs = new Set<string>();
+  for (const item of combined) {
+    if (item.entry.illustration) usedSingleImgs.add(item.entry.illustration);
+  }
   for (const s of singleSlots) {
     const [r, c] = s.cells[0];
     const ch = grid[r][c];
-    const allChoices = (index.firstLetterClues.get(ch) ?? []).filter(
-      (e) => !usedParents.has(e.parentWord) && (penaltyMap.get(e.parentWord) ?? 0) < 1500
+    const rawList = index.firstLetterClues.get(ch) ?? [];
+    const notUsedOnBoard = rawList.filter((e) => !usedParents.has(e.parentWord));
+    const basePool = notUsedOnBoard.length > 0 ? notUsedOnBoard : rawList;
+
+    // Illustrated candidates not on recent image/word cooldown AND not already used on this board
+    const freshArt = basePool
+      .filter((e) => {
+        if (!e.illustration || usedSingleImgs.has(e.illustration)) return false;
+        const wPen = penaltyMap.get(e.parentWord) ?? 0;
+        const iPen = imgPenaltyMap.get(e.illustration) ?? 0;
+        return wPen < 1500 && iPen < 1800;
+      })
+      .map((e) => ({
+        e,
+        score: (imgPenaltyMap.get(e.illustration!) ?? 0) + (penaltyMap.get(e.parentWord) ?? 0),
+        j: rng(),
+      }))
+      .sort((a, b) => Math.floor(a.score / 250) - Math.floor(b.score / 250) || a.j - b.j)
+      .map((x) => x.e);
+
+    const freshPlain = basePool.filter(
+      (e) => !e.illustration && (penaltyMap.get(e.parentWord) ?? 0) < 1500
     );
-    const fallbackChoices = (index.firstLetterClues.get(ch) ?? []).filter((e) => !usedParents.has(e.parentWord));
-    const pool = allChoices.length > 0 ? allChoices : fallbackChoices.length > 0 ? fallbackChoices : index.firstLetterClues.get(ch)!;
-    const illustrated = pool.filter((e) => e.artQuality > 0);
-    const source = illustrated.length > 0 && rng() < 0.55 ? illustrated : pool;
-    const picked = source[Math.floor(rng() * source.length)];
+
+    // Only pick a 1-letter picture clue when fresh unseen PNGs exist for this letter (scales with variety!)
+    const artChance = freshArt.length >= 4 ? 0.58 : freshArt.length >= 2 ? 0.42 : freshArt.length === 1 ? 0.25 : 0;
+    let picked: CandidateEntry;
+    if (freshArt.length > 0 && rng() < artChance) {
+      picked = freshArt[0];
+    } else if (freshPlain.length > 0) {
+      picked = freshPlain[Math.floor(rng() * freshPlain.length)];
+    } else {
+      picked = basePool[Math.floor(rng() * basePool.length)];
+    }
     usedParents.add(picked.parentWord);
+    if (picked.illustration) usedSingleImgs.add(picked.illustration);
     combined.push({ slot: s, entry: picked });
   }
 
@@ -906,24 +961,42 @@ function solveDenseMask(
     clueUsage.set(ck, (clueUsage.get(ck) ?? 0) + 1);
   }
 
-  const pictureCap = Math.max(4, Math.round(combined.length * 0.4));
+  const pictureCap = Math.max(4, Math.min(8, Math.round(combined.length * 0.35)));
+  // Rotate fairly across ALL illustrations (root painted + editorial) ordered by least-recently-used PNG + jitter!
   const pictureEligible = combined
-    .map((item, idx) => ({ item, idx }))
+    .map((item, idx) => ({
+      item,
+      idx,
+      imgPen: item.entry.illustration ? imgPenaltyMap.get(item.entry.illustration) ?? 0 : 99999,
+      jitter: rng(),
+    }))
     .filter(({ item }) => {
       if (!item.entry.illustration) return false;
       const ck = `${item.slot.clueRow},${item.slot.clueCol}`;
       return (clueUsage.get(ck) ?? 1) === 1;
     })
-    .sort((a, b) => b.item.entry.artQuality - a.item.entry.artQuality);
+    .sort((a, b) => Math.floor(a.imgPen / 250) - Math.floor(b.imgPen / 250) || a.jitter - b.jitter);
 
   const selectedPicIdx = new Set<number>();
   const seenImages = new Set<string>();
-  for (const { item, idx } of pictureEligible) {
+  // First pass: only show illustrations NOT recently displayed (imgPen < 2200)
+  for (const { item, idx, imgPen } of pictureEligible) {
     if (selectedPicIdx.size >= pictureCap) break;
+    if (imgPen >= 2200) continue;
     const img = item.entry.illustration!;
     if (seenImages.has(img)) continue;
     seenImages.add(img);
     selectedPicIdx.add(idx);
+  }
+  // Second pass: if fewer than 2 fresh pictures landed on the grid, allow least-recent ones so the board stays visual
+  if (selectedPicIdx.size < 2) {
+    for (const { item, idx } of pictureEligible) {
+      if (selectedPicIdx.size >= 2) break;
+      const img = item.entry.illustration!;
+      if (seenImages.has(img)) continue;
+      seenImages.add(img);
+      selectedPicIdx.add(idx);
+    }
   }
 
   return combined.map(({ slot, entry }, idx) => {
@@ -978,7 +1051,7 @@ function generateFreshPuzzle(
   const metaRng = mulberry32(baseHash ^ 0x9e3779b9);
 
   const masks = buildMaskCandidates(tier, metaRng);
-  const penaltyMap = buildUsagePenaltyMap(lang, recentWords, options?.wordHistory);
+  const penalties = buildUsagePenaltyMaps(lang, recentWords, options?.wordHistory);
 
   let words: PuzzleWord[] | null = null;
   let usedMask = masks[0];
@@ -986,7 +1059,7 @@ function generateFreshPuzzle(
   // Pass 1: Strict LRU cooldown (fast-fail budget on procedural masks so every grid solves snappily!)
   for (let attempt = 0; attempt < Math.min(22, masks.length * 2) && !words; attempt++) {
     usedMask = masks[attempt % masks.length];
-    words = solveDenseMask(usedMask, lang, (baseHash + attempt * 997) >>> 0, penaltyMap, true, 6500);
+    words = solveDenseMask(usedMask, lang, (baseHash + attempt * 997) >>> 0, penalties, true, 6500);
   }
 
   // Pass 2: Soft LRU weighting (still strongly prefers least-recently-used words, never drops history)
@@ -997,7 +1070,7 @@ function generateFreshPuzzle(
         attempt % 2 === 0
           ? curated[attempt % curated.length]
           : mirrorMaskInterior(curated[attempt % curated.length]);
-      words = solveDenseMask(usedMask, lang, (baseHash + 40009 + attempt * 571) >>> 0, penaltyMap, false, 18000);
+      words = solveDenseMask(usedMask, lang, (baseHash + 40009 + attempt * 571) >>> 0, penalties, false, 18000);
     }
   }
 
@@ -1006,12 +1079,12 @@ function generateFreshPuzzle(
     const fallbackMasks = DIAGONAL_SCANDINAVIAN_MASKS.Facile;
     for (let attempt = 0; attempt < 16 && !words; attempt++) {
       usedMask = fallbackMasks[attempt % fallbackMasks.length];
-      words = solveDenseMask(usedMask, lang, (baseHash + 80021 + attempt * 313) >>> 0, penaltyMap, false, 35000);
+      words = solveDenseMask(usedMask, lang, (baseHash + 80021 + attempt * 313) >>> 0, penalties, false, 35000);
     }
   }
   if (!words) {
     usedMask = DIAGONAL_SCANDINAVIAN_MASKS.Facile[0];
-    words = solveDenseMask(usedMask, 'fr', (baseHash + 99991) >>> 0, new Map(), false, 40000)!;
+    words = solveDenseMask(usedMask, 'fr', (baseHash + 99991) >>> 0, { word: new Map(), img: new Map() }, false, 40000)!;
   }
 
   const heroIllustration =
