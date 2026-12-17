@@ -12,13 +12,21 @@ import {
 import { generateCampaignPuzzle, generateDailyPuzzle } from './engine/puzzleGenerator';
 import { fmt, getStrings } from './i18n/translations';
 import { consumePendingRedirectAuth } from './utils/authService';
-import { playGrandVictoryFanfare, playTap, setHapticsEnabled, setSoundEnabled, stopAllSounds } from './utils/sound';
+import {
+  playBonusMagic,
+  playGrandVictoryFanfare,
+  playTap,
+  setHapticsEnabled,
+  setSoundEnabled,
+  stopAllSounds,
+} from './utils/sound';
 import {
   ACHIEVEMENTS,
   defaultCountryForLang,
   deleteGameSave,
   getPlayerGrade,
   getTodayKey,
+  hasClaimedWelcomeGift,
   hasCompletedOnboarding,
   hasPlayerMadeProgress,
   loadActiveAccount,
@@ -27,6 +35,7 @@ import {
   loadSettings,
   loadStats,
   markOnboardingComplete,
+  markWelcomeGiftClaimed,
   saveActiveAccount,
   saveSettings,
   saveStats,
@@ -49,6 +58,7 @@ import {
   RewardedAdModal,
   RulesModal,
   SubscriptionModal,
+  WelcomeGiftModal,
   type CelebrationUnlock,
   type RewardKind,
   type ShopItemId,
@@ -107,7 +117,9 @@ export function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [activeSession, setActiveSession] = useState<ActiveSession | null>(null);
   const [showExitToast, setShowExitToast] = useState(false);
+  const [showWelcomeGift, setShowWelcomeGift] = useState(false);
 
+  const pendingWelcomeGiftRef = useRef(false);
   const childBackHandlerRef = useRef<(() => boolean) | null>(null);
   const lastBackPressRef = useRef(0);
   const exitToastTimerRef = useRef<number | null>(null);
@@ -513,7 +525,14 @@ export function App() {
     stopAllSounds();
     setSaves(loadAllSaves(account.id));
     setActiveSession(null);
-  }, [account.id]);
+    if (
+      !hasClaimedWelcomeGift(account.id) &&
+      (pendingWelcomeGiftRef.current || stats.gamesPlayed === 1)
+    ) {
+      pendingWelcomeGiftRef.current = false;
+      setShowWelcomeGift(true);
+    }
+  }, [account.id, stats.gamesPlayed]);
 
   const handleWordsLearned = useCallback(
     (words: PuzzleWord[]) => {
@@ -598,6 +617,9 @@ export function App() {
 
       setStats((prev) => {
         const prevGrade = getPlayerGrade(prev.totalXp).grade;
+        if (prev.gamesPlayed === 0 && !hasClaimedWelcomeGift(account.id)) {
+          pendingWelcomeGiftRef.current = true;
+        }
         const prevUnlockedAchIds = new Set(
           ACHIEVEMENTS.filter((a) => a.getValue(prev) >= a.target).map((a) => a.id)
         );
@@ -765,6 +787,11 @@ export function App() {
         setActiveAd(null);
         return consume();
       }
+      if (showWelcomeGift) {
+        markWelcomeGiftClaimed(account.id);
+        setShowWelcomeGift(false);
+        return consume();
+      }
       if (activeCelebration) {
         setCelebrationQueue((q) => q.slice(1));
         return consume();
@@ -881,6 +908,7 @@ export function App() {
     showSettings,
     showShop,
     showSubscription,
+    showWelcomeGift,
     splashState,
   ]);
 
@@ -969,6 +997,7 @@ export function App() {
           isDaily={activeSession.isDaily}
           dailyDateKey={activeSession.dailyDateKey}
           campaignLevel={activeSession.campaignLevel}
+          gamesPlayed={stats.gamesPlayed}
           consecutiveWins={stats.consecutiveWins ?? 0}
           totalXpBefore={stats.totalXp}
           doublePointsActive={activeSession.doublePointsActive}
@@ -1031,7 +1060,9 @@ export function App() {
           <DailyCalendarScreen
             lang={settings.language}
             stats={stats}
+            animatedReactions={settings.animatedReactions}
             onPlayDailyDate={startDailyDate}
+            onRegisterBackHandler={registerChildBackHandler}
           />
         )}
 
@@ -1202,6 +1233,26 @@ export function App() {
           canPromptInstall={Boolean(installPrompt)}
           onTriggerInstall={handleTriggerInstall}
           onClose={() => setShowInstall(false)}
+        />
+      )}
+
+      {showWelcomeGift && (
+        <WelcomeGiftModal
+          lang={settings.language}
+          animatedReactions={settings.animatedReactions}
+          onClaim={() => {
+            markWelcomeGiftClaimed(account.id);
+            setShowWelcomeGift(false);
+            playBonusMagic();
+            if (settings.animatedReactions) {
+              confetti({
+                particleCount: 65,
+                spread: 75,
+                origin: { y: 0.56 },
+                colors: ['#FBBF24', '#1D6F5A', '#45B08E', '#F97316', '#FDE68A'],
+              });
+            }
+          }}
         />
       )}
 

@@ -342,6 +342,7 @@
 .animate-chip-float { animation: chipFloat 1.75s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
 .animate-bouquet-in { animation: bouquetIn 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 .animate-candy-banner { animation: candyBanner 1.75s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
+.animate-candy-banner-fast { animation: candyBanner 1.25s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
 .animate-score-pop { animation: scorePop 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 
 /* ==========================================================================
@@ -609,3 +610,55 @@
   color: #FFFDF5;
   text-shadow: 0 2px 0 rgba(90, 14, 10, 0.65);
 }
+
+/* ==========================================================================
+   V10 JUICE: SUNBURST, SPOTLIGHT TUTORIAL, WORD SCORE CASCADE & GIFT FLOAT
+   ========================================================================== */
+
+@keyframes sunburstSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes handNudge {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  45% { transform: translate(-4px, -5px) scale(0.94); }
+}
+
+@keyframes tutorialPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 2.5px #FBBF24, 0 0 0 5px rgba(251, 191, 36, 0.38);
+  }
+  50% {
+    box-shadow: 0 0 0 3px #F59E0B, 0 0 0 10px rgba(251, 191, 36, 0.14);
+  }
+}
+
+@keyframes wordScoreBurst {
+  0% { transform: scale(1); filter: brightness(1); }
+  38% { transform: scale(1.09); filter: brightness(1.16); }
+  100% { transform: scale(1); filter: brightness(1); }
+}
+
+@keyframes wordBadgePop {
+  0% { transform: translate(-50%, 6px) scale(0.55); opacity: 0; }
+  28% { transform: translate(-50%, -6px) scale(1.12); opacity: 1; }
+  72% { transform: translate(-50%, -10px) scale(1); opacity: 1; }
+  100% { transform: translate(-50%, -18px) scale(0.9); opacity: 0; }
+}
+
+@keyframes giftFloat {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-6px) scale(1.03); }
+}
+
+.animate-sunburst-spin {
+  animation: sunburstSpin 20s linear infinite;
+  will-change: transform;
+}
+.animate-hand-nudge { animation: handNudge 0.95s ease-in-out infinite; }
+.animate-tutorial-pulse { animation: tutorialPulse 1.15s ease-in-out infinite; }
+.animate-word-score-burst { animation: wordScoreBurst 0.38s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.animate-word-badge-pop { animation: wordBadgePop 0.62s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
+.animate-gift-float { animation: giftFloat 2.4s ease-in-out infinite; }
+

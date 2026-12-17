@@ -29,6 +29,49 @@ export interface UiStrings {
   chestRewardTitle: string;
   chestRewardSub: string;
   pressBackAgainToExit: string;
+  // v10 Onboarding legal acceptance
+  onbLangSubtitle: string;
+  legalLead: string;
+  legalTerms: string;
+  legalMid: string;
+  legalPrivacy: string;
+  legalTail: string;
+  legalAcceptContinue: string;
+  legalTermsTitle: string;
+  legalPrivacyTitle: string;
+  legalLastUpdated: string;
+  legalTermsBody: string[];
+  legalPrivacyBody: string[];
+  // v10 First-game spotlight tutorial
+  tutSkip: string;
+  tutStep1: string;
+  tutStep2: string;
+  tutStep3: string;
+  tutStepCounter: string;
+  // v10 Enriched celebration pop-ups
+  perfectRackBanner: string;
+  perfectRackSub: string;
+  fullRackBanner: string;
+  fullRackPoints: string;
+  legendaryLeadBanner: string;
+  legendaryLeadSub: string;
+  // v10 Welcome gift modal (starter pack already credited)
+  welcomeGiftTitle: string;
+  welcomeGiftSub: string;
+  welcomeGiftIncluded: string;
+  welcomeGiftClaim: string;
+  welcomeGiftCoins: string;
+  welcomeGiftHints: string;
+  welcomeGiftSwaps: string;
+  welcomeGiftWords: string;
+  welcomeGiftDouble: string;
+  welcomeGiftShield: string;
+  welcomeGiftRadar: string;
+  // v10 Daily Puzzles 2-slide intro
+  dailyIntroTitle: string;
+  dailyIntroSlide1: string;
+  dailyIntroSlide2: string;
+  dailyIntroOk: string;
   journeyChaptersLabel: string;
   allChaptersTitle: string;
   browseChapters: string;
@@ -428,6 +471,54 @@ const FR: UiStrings = {
   chestRewardTitle: 'Coffre du Chapitre {n}',
   chestRewardSub: 'Toutes les étapes du chapitre sont réussies ! +1 Indice offert.',
   pressBackAgainToExit: 'Appuyez à nouveau sur retour pour quitter',
+  onbLangSubtitle: 'Choisissez votre langue. L’interface et les dictionnaires s’adaptent immédiatement.',
+  legalLead: 'En continuant, vous acceptez nos ',
+  legalTerms: 'Conditions d’utilisation',
+  legalMid: ' et notre ',
+  legalPrivacy: 'Politique de confidentialité',
+  legalTail: '.',
+  legalAcceptContinue: 'Accepter et continuer',
+  legalTermsTitle: 'Conditions d’utilisation',
+  legalPrivacyTitle: 'Politique de confidentialité',
+  legalLastUpdated: 'Dernière mise à jour : décembre 2026',
+  legalTermsBody: [
+    'Master CrossWord est un jeu de mots fléchés destiné à un usage personnel et non commercial.',
+    'Les pièces virtuelles, indices et bonus gagnés ou achetés dans l’application n’ont aucune valeur monétaire réelle et ne peuvent pas être échangés contre de l’argent.',
+    'Vous pouvez jouer en mode visiteur ou créer un profil. Vous êtes responsable de la confidentialité des identifiants associés à votre compte.',
+    'Nous pouvons mettre à jour les grilles, les fonctionnalités ou ces conditions afin d’améliorer la qualité et la sécurité du jeu.',
+  ],
+  legalPrivacyBody: [
+    'Vos parties en cours, statistiques, préférences de langue et récompenses sont enregistrées localement sur votre appareil afin de fonctionner hors ligne.',
+    'Si vous choisissez de vous connecter avec un compte (Google, Apple, Facebook ou e-mail), seules les informations nécessaires à l’authentification (identifiant, nom d’affichage, photo éventuelle) sont traitées.',
+    'Nous ne vendons jamais vos données personnelles. Le pays sélectionné sert uniquement à personnaliser votre profil et le classement.',
+    'Vous pouvez effacer vos données locales à tout moment depuis les paramètres de votre appareil ou changer de profil dans l’onglet Profil.',
+  ],
+  tutSkip: 'Passer',
+  tutStep1: 'Touchez ou glissez la lettre {letter} sur la case éclairée.',
+  tutStep2: 'Super ! Placez maintenant {letter} sur la case suivante.',
+  tutStep3: 'Parfait ! Touchez {btn} pour jouer votre coup.',
+  tutStepCounter: '{n}/{total}',
+  perfectRackBanner: '{n} sur {n} !',
+  perfectRackSub: 'Aucune erreur !',
+  fullRackBanner: 'Bonus de main vide !',
+  fullRackPoints: '+{n} pts',
+  legendaryLeadBanner: 'Avance légendaire !',
+  legendaryLeadSub: '+{n} pts d’écart',
+  welcomeGiftTitle: 'Cadeau de bienvenue !',
+  welcomeGiftSub: 'Bravo pour votre première partie ! Votre coffret de départ est déjà crédité et prêt à l’emploi.',
+  welcomeGiftIncluded: 'Déjà inclus dans votre compte',
+  welcomeGiftClaim: 'Récupérer',
+  welcomeGiftCoins: 'Pièces',
+  welcomeGiftHints: 'Indices',
+  welcomeGiftSwaps: 'Échanges',
+  welcomeGiftWords: 'Mots révélés',
+  welcomeGiftDouble: 'Points ×2',
+  welcomeGiftShield: 'Bouclier',
+  welcomeGiftRadar: 'Radar bonus',
+  dailyIntroTitle: 'Bienvenue dans les Casse-tête quotidiens',
+  dailyIntroSlide1: 'Résolvez un nouveau casse-tête chaque jour et gagnez des étoiles d’or !',
+  dailyIntroSlide2: 'Gagnez toutes les étoiles d’un mois pour remporter un trophée mensuel unique !',
+  dailyIntroOk: 'OK',
   journeyChaptersLabel: 'Chapitre {n} / {total}',
   allChaptersTitle: 'Tous les chapitres ({total})',
   browseChapters: 'Explorer',
@@ -849,6 +940,54 @@ const EN: UiStrings = {
   chestRewardTitle: 'Chapter {n} Chest',
   chestRewardSub: 'All stages cleared! +1 free Hint included.',
   pressBackAgainToExit: 'Press back again to exit',
+  onbLangSubtitle: 'Choose your language. Both the game interface and crossword dictionaries adapt immediately.',
+  legalLead: 'By continuing, you agree to our ',
+  legalTerms: 'Terms of Use',
+  legalMid: ' and ',
+  legalPrivacy: 'Privacy Policy',
+  legalTail: '.',
+  legalAcceptContinue: 'Accept & Continue',
+  legalTermsTitle: 'Terms of Use',
+  legalPrivacyTitle: 'Privacy Policy',
+  legalLastUpdated: 'Last updated: December 2026',
+  legalTermsBody: [
+    'Master CrossWord is an arrow-word puzzle game provided for personal, non-commercial enjoyment.',
+    'Virtual coins, hints, and boosters earned or obtained in the app have no real-world monetary value and cannot be exchanged for cash.',
+    'You may play as a guest or create a profile. You are responsible for keeping your account credentials secure.',
+    'We may update puzzles, features, or these terms from time to time to improve gameplay quality and security.',
+  ],
+  legalPrivacyBody: [
+    'Your active games, statistics, language preferences, and rewards are stored locally on your device so you can play seamlessly offline.',
+    'If you choose to sign in with an account (Google, Apple, Facebook, or email), only the details needed for authentication (user ID, display name, optional photo) are processed.',
+    'We never sell your personal data. Your chosen country is used solely to personalize your profile and leaderboard.',
+    'You can clear local data anytime from your device settings or switch profiles from the Profile tab.',
+  ],
+  tutSkip: 'Skip',
+  tutStep1: 'Tap or drag the letter {letter} onto the glowing square.',
+  tutStep2: 'Nice! Now place {letter} on the next highlighted square.',
+  tutStep3: 'Great! Tap {btn} to submit your move.',
+  tutStepCounter: '{n}/{total}',
+  perfectRackBanner: '{n} out of {n}!',
+  perfectRackSub: 'Zero mistakes!',
+  fullRackBanner: 'Empty Rack Bonus!',
+  fullRackPoints: '+{n} pts',
+  legendaryLeadBanner: 'Legendary Lead!',
+  legendaryLeadSub: '+{n} pts ahead',
+  welcomeGiftTitle: 'Welcome Gift!',
+  welcomeGiftSub: 'Great first match! Your starter pack is already credited and ready for your next grids.',
+  welcomeGiftIncluded: 'Already included in your account',
+  welcomeGiftClaim: 'Claim',
+  welcomeGiftCoins: 'Coins',
+  welcomeGiftHints: 'Hints',
+  welcomeGiftSwaps: 'Swaps',
+  welcomeGiftWords: 'Word Reveals',
+  welcomeGiftDouble: '2× Points',
+  welcomeGiftShield: 'Shield',
+  welcomeGiftRadar: 'Bonus Radar',
+  dailyIntroTitle: 'Welcome to Daily Puzzles',
+  dailyIntroSlide1: 'Solve a fresh puzzle every day and earn golden stars!',
+  dailyIntroSlide2: 'Collect every star in a month to unlock a unique monthly trophy!',
+  dailyIntroOk: 'OK',
   journeyChaptersLabel: 'Chapter {n} / {total}',
   allChaptersTitle: 'All chapters ({total})',
   browseChapters: 'Browse',
@@ -1270,6 +1409,54 @@ const ES: UiStrings = {
   chestRewardTitle: 'Cofre del Capítulo {n}',
   chestRewardSub: '¡Todas las etapas completadas! +1 Pista gratis incluida.',
   pressBackAgainToExit: 'Pulsa atrás de nuevo para salir',
+  onbLangSubtitle: 'Elige tu idioma. La interfaz y los diccionarios se adaptarán al instante.',
+  legalLead: 'Al continuar, aceptas nuestras ',
+  legalTerms: 'Condiciones de uso',
+  legalMid: ' y nuestra ',
+  legalPrivacy: 'Política de privacidad',
+  legalTail: '.',
+  legalAcceptContinue: 'Aceptar y continuar',
+  legalTermsTitle: 'Condiciones de uso',
+  legalPrivacyTitle: 'Política de privacidad',
+  legalLastUpdated: 'Última actualización: diciembre de 2026',
+  legalTermsBody: [
+    'Master CrossWord es un juego de autodefinidos destinado a un uso personal y no comercial.',
+    'Las monedas virtuales, pistas y potenciadores obtenidos en la aplicación no tienen valor monetario real ni pueden canjearse por dinero.',
+    'Puedes jugar como invitado o crear un perfil. Eres responsable de mantener seguras las credenciales de tu cuenta.',
+    'Podemos actualizar cuadrículas, funciones o estas condiciones para mejorar la calidad y seguridad del juego.',
+  ],
+  legalPrivacyBody: [
+    'Tus partidas activas, estadísticas, idioma preferido y recompensas se guardan localmente en tu dispositivo para funcionar sin conexión.',
+    'Si decides iniciar sesión con una cuenta (Google, Apple, Facebook o correo), solo se procesan los datos necesarios para autenticarla.',
+    'Nunca vendemos tus datos personales. El país seleccionado se usa únicamente para personalizar tu perfil y clasificación.',
+    'Puedes borrar tus datos locales en cualquier momento desde los ajustes de tu dispositivo.',
+  ],
+  tutSkip: 'Omitir',
+  tutStep1: 'Toca o arrastra la letra {letter} a la casilla iluminada.',
+  tutStep2: '¡Genial! Ahora coloca {letter} en la siguiente casilla.',
+  tutStep3: '¡Perfecto! Pulsa {btn} para confirmar tu jugada.',
+  tutStepCounter: '{n}/{total}',
+  perfectRackBanner: '¡{n} de {n}!',
+  perfectRackSub: '¡Sin errores!',
+  fullRackBanner: '¡Bono de atril vacío!',
+  fullRackPoints: '+{n} pts',
+  legendaryLeadBanner: '¡Ventaja legendaria!',
+  legendaryLeadSub: '+{n} pts de ventaja',
+  welcomeGiftTitle: '¡Regalo de bienvenida!',
+  welcomeGiftSub: '¡Gran primera partida! Tu paquete inicial ya está acreditado y listo para usar.',
+  welcomeGiftIncluded: 'Ya incluido en tu cuenta',
+  welcomeGiftClaim: 'Reclamar',
+  welcomeGiftCoins: 'Monedas',
+  welcomeGiftHints: 'Pistas',
+  welcomeGiftSwaps: 'Cambios',
+  welcomeGiftWords: 'Palabras',
+  welcomeGiftDouble: 'Puntos ×2',
+  welcomeGiftShield: 'Escudo',
+  welcomeGiftRadar: 'Radar bono',
+  dailyIntroTitle: 'Bienvenido a los Retos diarios',
+  dailyIntroSlide1: '¡Resuelve un nuevo reto cada día y gana estrellas de oro!',
+  dailyIntroSlide2: '¡Consigue todas las estrellas del mes para ganar un trofeo mensual único!',
+  dailyIntroOk: 'OK',
   journeyChaptersLabel: 'Capítulo {n} / {total}',
   allChaptersTitle: 'Todos los capítulos ({total})',
   browseChapters: 'Explorar',
@@ -1691,6 +1878,54 @@ const IT: UiStrings = {
   chestRewardTitle: 'Forziere del Capitolo {n}',
   chestRewardSub: 'Tutte le tappe completate! +1 Indizio gratis incluso.',
   pressBackAgainToExit: 'Premi di nuovo indietro per uscire',
+  onbLangSubtitle: 'Scegli la tua lingua. L’interfaccia e i dizionari si adatteranno subito.',
+  legalLead: 'Continuando, accetti i nostri ',
+  legalTerms: 'Termini di utilizzo',
+  legalMid: ' e la nostra ',
+  legalPrivacy: 'Informativa sulla privacy',
+  legalTail: '.',
+  legalAcceptContinue: 'Accetta e continua',
+  legalTermsTitle: 'Termini di utilizzo',
+  legalPrivacyTitle: 'Informativa sulla privacy',
+  legalLastUpdated: 'Ultimo aggiornamento: dicembre 2026',
+  legalTermsBody: [
+    'Master CrossWord è un gioco di cruciverba a schema libero per uso personale e non commerciale.',
+    'Monete virtuali, indizi e bonus ottenuti nell’app non hanno valore monetario reale e non sono convertibili in denaro.',
+    'Puoi giocare come ospite o creare un profilo. Sei responsabile della sicurezza delle tue credenziali.',
+    'Possiamo aggiornare schemi, funzionalità o questi termini per migliorare qualità e sicurezza del gioco.',
+  ],
+  legalPrivacyBody: [
+    'Partite in corso, statistiche, lingua preferita e ricompense vengono salvate localmente sul dispositivo per giocare offline.',
+    'Se accedi con un account (Google, Apple, Facebook o email), trattiamo solo i dati necessari all’autenticazione.',
+    'Non vendiamo mai i tuoi dati personali. Il paese scelto serve solo a personalizzare profilo e classifica.',
+    'Puoi cancellare i dati locali in qualsiasi momento dalle impostazioni del dispositivo.',
+  ],
+  tutSkip: 'Salta',
+  tutStep1: 'Tocca o trascina la lettera {letter} sulla casella illuminata.',
+  tutStep2: 'Ottimo! Ora posiziona {letter} sulla casella successiva.',
+  tutStep3: 'Perfetto! Tocca {btn} per confermare la mossa.',
+  tutStepCounter: '{n}/{total}',
+  perfectRackBanner: '{n} su {n}!',
+  perfectRackSub: 'Nessun errore!',
+  fullRackBanner: 'Bonus mano vuota!',
+  fullRackPoints: '+{n} pt',
+  legendaryLeadBanner: 'Vantaggio leggendario!',
+  legendaryLeadSub: '+{n} pt di distacco',
+  welcomeGiftTitle: 'Regalo di benvenuto!',
+  welcomeGiftSub: 'Ottima prima partita! Il tuo pacchetto iniziale è già accreditato e pronto all’uso.',
+  welcomeGiftIncluded: 'Già incluso nel tuo account',
+  welcomeGiftClaim: 'Riscatta',
+  welcomeGiftCoins: 'Monete',
+  welcomeGiftHints: 'Indizi',
+  welcomeGiftSwaps: 'Scambi',
+  welcomeGiftWords: 'Parole',
+  welcomeGiftDouble: 'Punti ×2',
+  welcomeGiftShield: 'Scudo',
+  welcomeGiftRadar: 'Radar bonus',
+  dailyIntroTitle: 'Benvenuto nelle Sfide quotidiane',
+  dailyIntroSlide1: 'Risolvi un nuovo schema ogni giorno e guadagna stelle d’oro!',
+  dailyIntroSlide2: 'Ottieni tutte le stelle del mese per sbloccare un trofeo mensile unico!',
+  dailyIntroOk: 'OK',
   journeyChaptersLabel: 'Capitolo {n} / {total}',
   allChaptersTitle: 'Tutti i capitoli ({total})',
   browseChapters: 'Esplora',
@@ -2112,6 +2347,54 @@ const DE: UiStrings = {
   chestRewardTitle: 'Truhe Kapitel {n}',
   chestRewardSub: 'Alle Stufen geschafft! +1 gratis Hinweis inklusive.',
   pressBackAgainToExit: 'Zum Beenden erneut Zurück drücken',
+  onbLangSubtitle: 'Wähle deine Sprache. Oberfläche und Wörterbücher passen sich sofort an.',
+  legalLead: 'Wenn du fortfährst, akzeptierst du unsere ',
+  legalTerms: 'Nutzungsbedingungen',
+  legalMid: ' und ',
+  legalPrivacy: 'Datenschutzerklärung',
+  legalTail: '.',
+  legalAcceptContinue: 'Akzeptieren & weiter',
+  legalTermsTitle: 'Nutzungsbedingungen',
+  legalPrivacyTitle: 'Datenschutzerklärung',
+  legalLastUpdated: 'Stand: Dezember 2026',
+  legalTermsBody: [
+    'Master CrossWord ist ein Schwedenrätsel-Spiel für die persönliche, nicht-kommerzielle Nutzung.',
+    'Virtuelle Münzen, Hinweise und Booster in der App besitzen keinen realen Geldwert und können nicht ausgezahlt werden.',
+    'Du kannst als Gast spielen oder ein Profil anlegen. Du bist für den Schutz deiner Zugangsdaten verantwortlich.',
+    'Wir können Rätsel, Funktionen oder diese Bedingungen aktualisieren, um Qualität und Sicherheit zu verbessern.',
+  ],
+  legalPrivacyBody: [
+    'Laufende Partien, Statistiken, Spracheinstellungen und Belohnungen werden lokal auf deinem Gerät gespeichert, damit du offline spielen kannst.',
+    'Wenn du dich mit einem Konto anmeldest (Google, Apple, Facebook oder E-Mail), werden nur die zur Anmeldung nötigen Angaben verarbeitet.',
+    'Wir verkaufen niemals deine persönlichen Daten. Das gewählte Land dient nur zur Anzeige in Profil und Rangliste.',
+    'Du kannst lokale Daten jederzeit in den Geräteeinstellungen löschen.',
+  ],
+  tutSkip: 'Überspringen',
+  tutStep1: 'Tippe oder ziehe den Buchstaben {letter} auf das leuchtende Feld.',
+  tutStep2: 'Super! Lege jetzt {letter} auf das nächste markierte Feld.',
+  tutStep3: 'Perfekt! Tippe auf {btn}, um deinen Zug zu bestätigen.',
+  tutStepCounter: '{n}/{total}',
+  perfectRackBanner: '{n} von {n}!',
+  perfectRackSub: 'Keine Fehler!',
+  fullRackBanner: 'Leere-Bank-Bonus!',
+  fullRackPoints: '+{n} Pkt.',
+  legendaryLeadBanner: 'Legendärer Vorsprung!',
+  legendaryLeadSub: '+{n} Pkt. vorn',
+  welcomeGiftTitle: 'Willkommensgeschenk!',
+  welcomeGiftSub: 'Starkes erstes Spiel! Dein Starterpaket ist bereits gutgeschrieben und einsatzbereit.',
+  welcomeGiftIncluded: 'Bereits in deinem Konto enthalten',
+  welcomeGiftClaim: 'Abholen',
+  welcomeGiftCoins: 'Münzen',
+  welcomeGiftHints: 'Hinweise',
+  welcomeGiftSwaps: 'Tausch',
+  welcomeGiftWords: 'Wörter',
+  welcomeGiftDouble: '2× Punkte',
+  welcomeGiftShield: 'Schild',
+  welcomeGiftRadar: 'Bonus-Radar',
+  dailyIntroTitle: 'Willkommen bei den Tagesrätseln',
+  dailyIntroSlide1: 'Löse jeden Tag ein neues Rätsel und sammle goldene Sterne!',
+  dailyIntroSlide2: 'Sammle alle Sterne eines Monats für eine einzigartige Monatstrophäe!',
+  dailyIntroOk: 'OK',
   journeyChaptersLabel: 'Kapitel {n} / {total}',
   allChaptersTitle: 'Alle Kapitel ({total})',
   browseChapters: 'Entdecken',

@@ -6,6 +6,10 @@ const STATS_KEY_PREFIX = 'mcw_stats_v8';
 const SETTINGS_KEY_PREFIX = 'mcw_settings_v8';
 const ACCOUNT_KEY = 'mcw_active_account_v1';
 const ONBOARDED_KEY = 'mcw_onboarded_v1';
+const LEGAL_ACCEPTED_KEY = 'mcw_legal_accepted_v1';
+const TUTORIAL_DONE_PREFIX = 'mcw_tutorial_done_v1';
+const WELCOME_GIFT_PREFIX = 'mcw_welcome_gift_claimed_v1';
+const DAILY_INTRO_SEEN_KEY = 'mcw_daily_intro_seen_v1';
 const DEVICE_SALT_KEY = 'mcw_device_salt_v1';
 
 export type AuthProviderId = 'guest' | 'local' | 'email' | 'google' | 'play_games' | 'apple' | 'facebook';
@@ -120,6 +124,70 @@ export function hasCompletedOnboarding(): boolean {
 export function markOnboardingComplete() {
   try {
     localStorage.setItem(ONBOARDED_KEY, '1');
+  } catch {
+    // ignore
+  }
+}
+
+export function hasAcceptedLegal(): boolean {
+  try {
+    return localStorage.getItem(LEGAL_ACCEPTED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function markLegalAccepted() {
+  try {
+    localStorage.setItem(LEGAL_ACCEPTED_KEY, '1');
+  } catch {
+    // ignore
+  }
+}
+
+export function hasCompletedTutorial(accountId?: string): boolean {
+  try {
+    return localStorage.getItem(acctKey(TUTORIAL_DONE_PREFIX, accountId)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function markTutorialComplete(accountId?: string) {
+  try {
+    localStorage.setItem(acctKey(TUTORIAL_DONE_PREFIX, accountId), '1');
+  } catch {
+    // ignore
+  }
+}
+
+export function hasClaimedWelcomeGift(accountId?: string): boolean {
+  try {
+    return localStorage.getItem(acctKey(WELCOME_GIFT_PREFIX, accountId)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function markWelcomeGiftClaimed(accountId?: string) {
+  try {
+    localStorage.setItem(acctKey(WELCOME_GIFT_PREFIX, accountId), '1');
+  } catch {
+    // ignore
+  }
+}
+
+export function hasSeenDailyIntro(): boolean {
+  try {
+    return localStorage.getItem(DAILY_INTRO_SEEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function markDailyIntroSeen() {
+  try {
+    localStorage.setItem(DAILY_INTRO_SEEN_KEY, '1');
   } catch {
     // ignore
   }
@@ -266,7 +334,7 @@ export interface PlayerStats {
   records: Record<string, PuzzleRecord>;
 }
 
-const DEFAULT_SETTINGS: UserSettings = {
+export const DEFAULT_SETTINGS: UserSettings = {
   difficultyMode: 'facile_1',
   language: 'fr',
   theme: 'ivoire',

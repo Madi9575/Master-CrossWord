@@ -41,8 +41,10 @@ import {
 } from '../utils/sound';
 import {
   deleteGameSave,
+  hasCompletedTutorial,
   hasPlayerMadeProgress,
   loadGameSave,
+  markTutorialComplete,
   saveGameState,
   type UserSettings,
 } from '../utils/storage';
@@ -53,6 +55,7 @@ import {
   CheckGameIcon,
   FlameGameIcon,
   HintGameIcon,
+  PointerHandIcon,
   RecallGameIcon,
   SettingsGameIcon,
   StarGameIcon,
@@ -69,6 +72,7 @@ interface GameScreenProps {
   isDaily: boolean;
   dailyDateKey?: string;
   campaignLevel?: number;
+  gamesPlayed?: number;
   consecutiveWins: number;
   totalXpBefore: number;
   doublePointsActive: boolean;
@@ -129,6 +133,82 @@ interface CandyComboBanner {
   word: string;
   subtitle: string;
   tier: 1 | 2 | 3 | 4 | 5;
+  icon?: 'star' | 'crown' | 'trophy' | 'bouquet';
+  fast?: boolean;
+}
+
+const BANNER_ICON_SRC: Record<NonNullable<CandyComboBanner['icon']>, string> = {
+  star: '/illustrations/etoile.png',
+  crown: '/illustrations/couronne.png',
+  trophy: '/illustrations/trophy.png',
+  bouquet: '/illustrations/bouquet.png',
+};
+
+interface TutorialMove {
+  tileId: string;
+  letter: string;
+  cellKey: string;
+  row: number;
+  col: number;
+  wordId: string;
+}
+
+/** Pick a deterministic, guaranteed-valid tutorial move from the player's current unplaced rack. */
+function pickTutorialMove(
+  board: ReturnType<typeof buildBoardModel>,
+  rack: Tile[],
+  lockedCells: Record<string, LockedCell>,
+  pendingMap: Record<string, Tile>,
+  preferredWordId?: string | null
+): TutorialMove | null {
+  const placedIds = new Set(Object.values(pendingMap).map((tk) => tk.id));
+  const availableTiles = rack.filter((tk) => !placedIds.has(tk.id));
+  if (availableTiles.length === 0) return null;
+
+  const tryWord = (w: PuzzleWord | undefined): TutorialMove | null => {
+    if (!w) return null;
+    const cells = board.wordCells[w.id] ?? [];
+    for (const ck of cells) {
+      if (lockedCells[ck] || pendingMap[ck]) continue;
+      const cell = board.letterCells.find((lc) => lc.key === ck);
+      if (!cell) continue;
+      const tile = availableTiles.find((tk) => tk.letter === cell.solution);
+      if (tile) {
+        return { tileId: tile.id, letter: tile.letter, cellKey: ck, row: cell.row, col: cell.col, wordId: w.id };
+      }
+    }
+    return null;
+  };
+
+  if (preferredWordId) {
+    const m = tryWord(board.wordMap[preferredWordId]);
+    if (m) return m;
+  }
+
+  const orderedWords = [...board.puzzle.words].sort((a, b) => {
+    const score = (w: PuzzleWord) => (w.illustration ? 4 : 0) + (!w.isPartial && w.word.length >= 3 ? 2 : 0);
+    return score(b) - score(a);
+  });
+  for (const w of orderedWords) {
+    const m = tryWord(w);
+    if (m) return m;
+  }
+
+  for (const cell of board.letterCells) {
+    if (lockedCells[cell.key] || pendingMap[cell.key]) continue;
+    const tile = availableTiles.find((tk) => tk.letter === cell.solution);
+    if (tile) {
+      return {
+        tileId: tile.id,
+        letter: tile.letter,
+        cellKey: cell.key,
+        row: cell.row,
+        col: cell.col,
+        wordId: cell.wordIds[0] ?? '',
+      };
+    }
+  }
+  return null;
 }
 
 interface FlyingPointOrb {
@@ -163,7 +243,7 @@ function buildBreakdownReceipt(b: TurnScoreBreakdown, t: UiStrings): string {
   if (b.doubleWordBonus > 0) parts.push(`${t.doubleWordLabel} +${b.doubleWordBonus}`);
   if (b.bonusCellPoints > 0) parts.push(`★ +${b.bonusCellPoints}`);
   if (b.fullRackBonus > 0) parts.push(`${t.fullRackShort} +${b.fullRackBonus}`);
-  if (b.streakBonus > 0) parts.push(`🔥 +${b.streakBonus}`);
+  if (b.streakBonus > 0) parts.push(`★ +${b.streakBonus}`);
   let line = parts.join(' · ');
   if (b.doubleBoostApplied && line) {
     line = `(${line}) ×2`;
@@ -225,6 +305,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   isDaily,
   dailyDateKey,
   campaignLevel,
+  gamesPlayed = 0,
   consecutiveWins,
   totalXpBefore,
   doublePointsActive,
@@ -261,6 +342,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   });
 
   const [bestMatchStreak, setBestMatchStreak] = useState(0);
+  const [streakBeforeMatch] = useState(consecutiveWins);
   const [consecutiveWordsSolved, setConsecutiveWordsSolved] = useState(0);
   const [candyBanner, setCandyBanner] = useState<CandyComboBanner | null>(null);
   const [scorePopKey, setScorePopKey] = useState(0);
@@ -277,7 +359,19 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const [lastTurnBreakdown, setLastTurnBreakdown] = useState<TurnScoreBreakdown | null>(null);
   const [pendingMap, setPendingMap] = useState<Record<string, Tile>>({});
   const [selectedTileId, setSelectedTileId] = useState<string | null>(null);
-  const [activeWordId, setActiveWordId] = useState<string | null>(() => puzzle.words[0]?.id ?? null);
+  const [activeWordId, setActiveWordId] = useState<string | null>(() => {
+    const willGuide =
+      !hasCompletedTutorial(accountId) &&
+      gamesPlayed === 0 &&
+      !isDaily &&
+      (campaignLevel ?? 1) === 1 &&
+      !hasPlayerMadeProgress(game);
+    if (willGuide) {
+      const m = pickTutorialMove(board, game.playerRack, game.lockedCells, {});
+      if (m?.wordId) return m.wordId;
+    }
+    return puzzle.words[0]?.id ?? null;
+  });
   const [focusedCellKey, setFocusedCellKey] = useState<string | null>(null);
 
   const [hintCellKey, setHintCellKey] = useState<string | null>(null);
@@ -285,6 +379,22 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const [celebratingCellKeys, setCelebratingCellKeys] = useState<string[]>([]);
   const [recentScoredKeys, setRecentScoredKeys] = useState<string[]>([]);
   const [recentAiTurnKeys, setRecentAiTurnKeys] = useState<string[]>([]);
+  const [scoringWordKeys, setScoringWordKeys] = useState<string[]>([]);
+  const [scoringWordBadge, setScoringWordBadge] = useState<{
+    id: number;
+    cellKey: string;
+    label: string;
+    isDouble?: boolean;
+  } | null>(null);
+  const [victoryModalDelay, setVictoryModalDelay] = useState(false);
+  const [tutorialDismissed, setTutorialDismissed] = useState<boolean>(
+    () =>
+      hasCompletedTutorial(accountId) ||
+      gamesPlayed > 0 ||
+      isDaily ||
+      (campaignLevel ?? 1) !== 1 ||
+      hasPlayerMadeProgress(game)
+  );
   const [aiTargetCellKey, setAiTargetCellKey] = useState<string | null>(null);
   const [flyingAiTile, setFlyingAiTile] = useState<FlyingAiTile | null>(null);
   const [flyingOrbs, setFlyingOrbs] = useState<FlyingPointOrb[]>([]);
@@ -299,6 +409,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const finishedReportedRef = useRef(false);
   const submittingRef = useRef(false);
   const aiTimersRef = useRef<number[]>([]);
+  const fxTimersRef = useRef<number[]>([]);
+  const bannerQueueRef = useRef<CandyComboBanner[]>([]);
+  const candyBannerActiveRef = useRef(false);
   const playerBadgeRef = useRef<HTMLButtonElement | null>(null);
   const aiBadgeRef = useRef<HTMLSpanElement | null>(null);
   const boardStageRef = useRef<HTMLElement | null>(null);
@@ -343,24 +456,32 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     return () => window.removeEventListener('resize', recalc);
   }, [puzzle.cols, puzzle.rows]);
 
-  // Smooth digit-by-digit rolling score counter (both + and - deductions)
+  // Smooth digit-by-digit rolling score counter (snaps immediately when animatedReactions is off)
   useEffect(() => {
     if (displayPlayerScore === game.playerScore) return;
     const diff = game.playerScore - displayPlayerScore;
+    if (!settings.animatedReactions) {
+      const snap = window.setTimeout(() => setDisplayPlayerScore(game.playerScore), 0);
+      return () => window.clearTimeout(snap);
+    }
     const step = Math.abs(diff) > 18 ? Math.sign(diff) * 2 : Math.sign(diff);
     const delay = Math.abs(diff) > 10 ? 26 : 48;
     const timer = window.setTimeout(() => setDisplayPlayerScore((s) => s + step), delay);
     return () => window.clearTimeout(timer);
-  }, [displayPlayerScore, game.playerScore]);
+  }, [displayPlayerScore, game.playerScore, settings.animatedReactions]);
 
   useEffect(() => {
     if (displayAiScore === game.aiScore) return;
     const diff = game.aiScore - displayAiScore;
+    if (!settings.animatedReactions) {
+      const snap = window.setTimeout(() => setDisplayAiScore(game.aiScore), 0);
+      return () => window.clearTimeout(snap);
+    }
     const step = Math.abs(diff) > 18 ? Math.sign(diff) * 2 : Math.sign(diff);
     const delay = Math.abs(diff) > 10 ? 26 : 48;
     const timer = window.setTimeout(() => setDisplayAiScore((s) => s + step), delay);
     return () => window.clearTimeout(timer);
-  }, [displayAiScore, game.aiScore]);
+  }, [displayAiScore, game.aiScore, settings.animatedReactions]);
 
   // Launch smooth flying point orbs from exact board squares straight into Player or AI score badge
   const launchPointOrbs = useCallback(
@@ -420,6 +541,13 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     }
     aiTimersRef.current.forEach((id) => window.clearTimeout(id));
     aiTimersRef.current = [];
+    fxTimersRef.current.forEach((id) => window.clearTimeout(id));
+    fxTimersRef.current = [];
+    bannerQueueRef.current = [];
+    candyBannerActiveRef.current = false;
+    setScoringWordKeys([]);
+    setScoringWordBadge(null);
+    setVictoryModalDelay(false);
     submittingRef.current = false;
     setMatchDouble(doublePointsActive);
     setMatchShield(noPenaltyActive);
@@ -585,29 +713,31 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
       if (isVictory || isDraw || isDaily) {
         playGrandVictoryFanfare(isDaily || (isVictory && consecutiveWins + 1 >= 2));
-        const bouquetColors = ['#F97316', '#F43F5E', '#FBBF24', '#1D6F5A', '#45B08E', '#EC4899'];
-        confetti({
-          particleCount: 90,
-          spread: 85,
-          origin: { y: 0.56 },
-          colors: bouquetColors,
-        });
-        window.setTimeout(() => {
+        if (settings.animatedReactions) {
+          const bouquetColors = ['#F97316', '#F43F5E', '#FBBF24', '#1D6F5A', '#45B08E', '#EC4899'];
           confetti({
-            particleCount: 50,
-            angle: 60,
-            spread: 60,
-            origin: { x: 0.08, y: 0.65 },
+            particleCount: 90,
+            spread: 85,
+            origin: { y: 0.56 },
             colors: bouquetColors,
           });
-          confetti({
-            particleCount: 50,
-            angle: 120,
-            spread: 60,
-            origin: { x: 0.92, y: 0.65 },
-            colors: bouquetColors,
-          });
-        }, 260);
+          window.setTimeout(() => {
+            confetti({
+              particleCount: 50,
+              angle: 60,
+              spread: 60,
+              origin: { x: 0.08, y: 0.65 },
+              colors: bouquetColors,
+            });
+            confetti({
+              particleCount: 50,
+              angle: 120,
+              spread: 60,
+              origin: { x: 0.92, y: 0.65 },
+              colors: bouquetColors,
+            });
+          }, 260);
+        }
       }
     }
   }, [
@@ -630,6 +760,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     isVictory,
     onFinishGame,
     puzzle.id,
+    settings.animatedReactions,
     xpEarned,
   ]);
 
@@ -638,6 +769,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     return () => {
       stopAllSounds();
       aiTimersRef.current.forEach((id) => window.clearTimeout(id));
+      fxTimersRef.current.forEach((id) => window.clearTimeout(id));
     };
   }, []);
 
@@ -653,6 +785,43 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     () => puzzle.words.filter((w) => w.word.length >= 2).length,
     [puzzle.words]
   );
+
+  const dismissTutorial = useCallback(() => {
+    markTutorialComplete(accountId);
+    setTutorialDismissed(true);
+  }, [accountId]);
+
+  // Interactive 3-step spotlight guide on the player's very first match (adapts if they place elsewhere)
+  const tutorialState = useMemo(() => {
+    if (
+      tutorialDismissed ||
+      game.finished ||
+      game.turnNumber !== 1 ||
+      !isPlayerTurn ||
+      pencilMode ||
+      hasPlayerMadeProgress(game)
+    ) {
+      return null;
+    }
+    if (pendingCount === 0) {
+      const move = pickTutorialMove(board, game.playerRack, game.lockedCells, pendingMap, activeWordId);
+      return move ? { step: 1 as const, move } : null;
+    }
+    if (pendingCount === 1) {
+      const move = pickTutorialMove(board, game.playerRack, game.lockedCells, pendingMap, activeWordId);
+      return move ? { step: 2 as const, move } : { step: 3 as const, move: null };
+    }
+    return { step: 3 as const, move: null };
+  }, [
+    activeWordId,
+    board,
+    game,
+    isPlayerTurn,
+    pencilMode,
+    pendingCount,
+    pendingMap,
+    tutorialDismissed,
+  ]);
   const currentStreakBonus = getStreakBonus(game.playerStreak);
 
   // Live visual word pattern slots for the active word (strictly single line, never wraps!)
@@ -671,17 +840,38 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     });
   }, [activeWord, board.wordCells, focusedCellKey, game.lockedCells, pendingMap]);
 
-  const showCandyBanner = useCallback(
-    (banner: Omit<CandyComboBanner, 'id'>) => {
-      if (!settings.animatedReactions) return;
-      setCandyBanner({ ...banner, id: Date.now() + Math.random() });
+  const enqueueBanners = useCallback(
+    (banners: Omit<CandyComboBanner, 'id'>[]) => {
+      if (!settings.animatedReactions || banners.length === 0) return;
+      const stamped = banners.map((b, i) => ({
+        ...b,
+        id: Date.now() + Math.random() + i * 0.001,
+      }));
+      if (candyBannerActiveRef.current) {
+        bannerQueueRef.current.push(...stamped);
+      } else {
+        candyBannerActiveRef.current = true;
+        setCandyBanner(stamped[0]);
+        if (stamped.length > 1) {
+          bannerQueueRef.current.push(...stamped.slice(1));
+        }
+      }
     },
     [settings.animatedReactions]
   );
 
   useEffect(() => {
-    if (!candyBanner) return;
-    const timer = window.setTimeout(() => setCandyBanner(null), 1850);
+    if (!candyBanner) {
+      candyBannerActiveRef.current = false;
+      return;
+    }
+    candyBannerActiveRef.current = true;
+    const duration = candyBanner.fast ? 1250 : 1750;
+    const timer = window.setTimeout(() => {
+      const next = bannerQueueRef.current.shift() ?? null;
+      candyBannerActiveRef.current = Boolean(next);
+      setCandyBanner(next);
+    }, duration);
     return () => window.clearTimeout(timer);
   }, [candyBanner]);
 
@@ -881,6 +1071,20 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       setShowCluePopover(false);
       setShowScorePopover(false);
 
+      // During the first-game tutorial, tapping the guided tile selects it instead of dropping it
+      // into an unrelated auto-focused cell so the player can tap/drag straight onto the highlighted square.
+      if (
+        tutorialState?.move &&
+        tile.id === tutorialState.move.tileId &&
+        focusedCellKey !== tutorialState.move.cellKey
+      ) {
+        playTap();
+        setFocusedCellKey(null);
+        if (tutorialState.move.wordId) setActiveWordId(tutorialState.move.wordId);
+        setSelectedTileId((prev) => (prev === tile.id ? null : tile.id));
+        return;
+      }
+
       if (focusedCellKey && !game.lockedCells[focusedCellKey] && !pendingMap[focusedCellKey]) {
         placeTileOnCell(tile, focusedCellKey);
         return;
@@ -889,7 +1093,15 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       playTap();
       setSelectedTileId((prev) => (prev === tile.id ? null : tile.id));
     },
-    [focusedCellKey, game.lockedCells, isPlayerTurn, pendingMap, placedTileIds, placeTileOnCell]
+    [
+      focusedCellKey,
+      game.lockedCells,
+      isPlayerTurn,
+      pendingMap,
+      placedTileIds,
+      placeTileOnCell,
+      tutorialState,
+    ]
   );
 
   const startDrag = useCallback(
@@ -1362,6 +1574,36 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           const celebKeys = evalRes.breakdown.completedWords.flatMap((w) => board.wordCells[w.id]);
           setCelebratingCellKeys(celebKeys);
           window.setTimeout(() => setCelebratingCellKeys([]), 700);
+          if (settings.animatedReactions) {
+            const aiDoubleSet = new Set(stateBeforeAi.doubleWordCellKeys ?? []);
+            const aiRealWords = evalRes.breakdown.completedWords.filter((w) => w.word.length >= 2);
+            aiRealWords.forEach((w, idx) => {
+              const cells = board.wordCells[w.id] ?? [];
+              const anchor = cells[0];
+              if (!anchor) return;
+              const hitsDouble = aiDoubleSet.size > 0 && cells.some((k) => aiDoubleSet.has(k));
+              const pts = w.word.length + (hitsDouble ? w.word.length : 0);
+              const tId = window.setTimeout(() => {
+                setScoringWordKeys(cells);
+                setScoringWordBadge({
+                  id: Date.now() + Math.random() + idx,
+                  cellKey: anchor,
+                  label: hitsDouble ? `+${pts} ×2M` : `+${pts}`,
+                  isDouble: hitsDouble,
+                });
+                setAiScorePopKey((k) => k + 1);
+                if (idx > 0) playPlace(idx);
+              }, idx * 320);
+              fxTimersRef.current.push(tId);
+            });
+            if (aiRealWords.length > 0) {
+              const clearId = window.setTimeout(() => {
+                setScoringWordKeys([]);
+                setScoringWordBadge(null);
+              }, aiRealWords.length * 320 + 260);
+              fxTimersRef.current.push(clearId);
+            }
+          }
         }
 
         setAiScorePopKey((k) => k + 1);
@@ -1442,7 +1684,16 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
       aiTimersRef.current.push(finishTimerId);
     },
-    [board, launchPointOrbs, showFeedback, t.aiPassedToast, t.aiPlayedSummary, t.aiSwappedToast, t.fullRack]
+    [
+      board,
+      launchPointOrbs,
+      settings.animatedReactions,
+      showFeedback,
+      t.aiPassedToast,
+      t.aiPlayedSummary,
+      t.aiSwappedToast,
+      t.fullRack,
+    ]
   );
 
   useEffect(() => {
@@ -1480,6 +1731,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     submittingRef.current = true;
     setShowCluePopover(false);
     setShowScorePopover(false);
+    if (!tutorialDismissed) {
+      dismissTutorial();
+    }
 
     const placements: PlacementEntry[] = Object.entries(pendingMap).map(([key, tile]) => ({
       cellKey: key,
@@ -1516,6 +1770,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     // Launch smooth flying point orbs summing cleanly to the exact turn score
     const mult = b.doubleBoostApplied ? 2 : 1;
     const bonusSet = new Set(game.bonusCellKeys ?? []);
+    const doubleWordSet = new Set(game.doubleWordCellKeys ?? []);
+    const realCompletedEarly = b.completedWords.filter((w) => w.word.length >= 2);
+    const animateWordCascade = realCompletedEarly.length > 0 && settings.animatedReactions;
     const playerOrbs: { cellKey: string; label: string; isPenalty?: boolean }[] = [];
     for (const c of evalRes.correct) {
       const base = bonusSet.has(c.cellKey) ? 4 : 1;
@@ -1524,16 +1781,17 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     const lastCorrectKey = evalRes.correct[evalRes.correct.length - 1]?.cellKey;
     if (lastCorrectKey) {
       for (const w of b.completedWords) {
+        if (animateWordCascade && w.word.length >= 2) continue;
         playerOrbs.push({ cellKey: lastCorrectKey, label: `+${w.word.length * mult}` });
       }
-      if (b.doubleWordBonus > 0) {
+      if (b.doubleWordBonus > 0 && !animateWordCascade) {
         playerOrbs.push({ cellKey: lastCorrectKey, label: `×2M +${b.doubleWordBonus * mult}` });
       }
       if (b.fullRackBonus > 0) {
         playerOrbs.push({ cellKey: lastCorrectKey, label: `+${b.fullRackBonus * mult}` });
       }
       if (b.streakBonus > 0) {
-        playerOrbs.push({ cellKey: lastCorrectKey, label: `🔥+${b.streakBonus * mult}` });
+        playerOrbs.push({ cellKey: lastCorrectKey, label: `★+${b.streakBonus * mult}` });
       }
     }
     for (const w of evalRes.wrong) {
@@ -1583,8 +1841,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     const isBoardFull = Object.keys(evalRes.nextLocked).length >= board.letterCells.length;
     setScorePopKey((k) => k + 1);
 
-    const realCompletedWords = b.completedWords.filter((w) => w.word.length >= 2);
+    const realCompletedWords = realCompletedEarly;
     const hasFullRack = b.fullRackBonus > 0;
+    const isPerfectMulti = evalRes.wrong.length === 0 && evalRes.correct.length >= 3;
+    const queuedBanners: Omit<CandyComboBanner, 'id'>[] = [];
 
     if (realCompletedWords.length > 0 || hasFullRack) {
       const nextConsecutiveWords = consecutiveWordsSolved + realCompletedWords.length;
@@ -1594,6 +1854,38 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         const celebKeys = realCompletedWords.flatMap((w) => board.wordCells[w.id]);
         setCelebratingCellKeys(celebKeys);
         window.setTimeout(() => setCelebratingCellKeys([]), 750);
+
+        // Sequential word-by-word golden highlight + floating +L / +2L pill + flying orb
+        if (animateWordCascade) {
+          realCompletedWords.forEach((w, idx) => {
+            const cells = board.wordCells[w.id] ?? [];
+            const anchor = cells[0] ?? lastCorrectKey;
+            if (!anchor) return;
+            const hitsDouble = doubleWordSet.size > 0 && cells.some((k) => doubleWordSet.has(k));
+            const wordPts = (w.word.length + (hitsDouble ? w.word.length : 0)) * mult;
+            const stepTimer = window.setTimeout(() => {
+              setScoringWordKeys(cells);
+              setScoringWordBadge({
+                id: Date.now() + Math.random() + idx,
+                cellKey: anchor,
+                label: hitsDouble ? `+${wordPts} ×2M` : `+${wordPts}`,
+                isDouble: hitsDouble,
+              });
+              setScorePopKey((k) => k + 1);
+              if (idx > 0) playPlace(idx);
+              launchPointOrbs(
+                [{ cellKey: anchor, label: hitsDouble ? `×2M +${wordPts}` : `+${wordPts}` }],
+                'player'
+              );
+            }, idx * 380);
+            fxTimersRef.current.push(stepTimer);
+          });
+          const clearTimer = window.setTimeout(() => {
+            setScoringWordKeys([]);
+            setScoringWordBadge(null);
+          }, realCompletedWords.length * 380 + 360);
+          fxTimersRef.current.push(clearTimer);
+        }
       }
 
       if (!isBoardFull) {
@@ -1610,29 +1902,58 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
         if (comboRank >= 2) {
           playVictoryChant();
-          confetti({
-            particleCount: comboRank >= 4 ? 60 : 34,
-            spread: comboRank >= 4 ? 80 : 60,
-            origin: { y: 0.52 },
-            colors: ['#F59E0B', '#1D6F5A', '#45B08E', '#F97316', '#EC4899'],
-          });
+          if (settings.animatedReactions) {
+            confetti({
+              particleCount: comboRank >= 4 ? 60 : 34,
+              spread: comboRank >= 4 ? 80 : 60,
+              origin: { y: 0.52 },
+              colors: ['#F59E0B', '#1D6F5A', '#45B08E', '#F97316', '#EC4899'],
+            });
+          }
           const titles: Record<number, string> = {
             2: t.superb,
             3: t.brilliant,
             4: t.masterful,
             5: t.exceptional,
           };
-          showCandyBanner({
-            word: titles[comboRank],
-            subtitle: t.keepGoing,
-            tier: comboRank as 2 | 3 | 4 | 5,
-          });
+          if (isPerfectMulti) {
+            queuedBanners.push({
+              word: fmt(t.perfectRackBanner, { n: evalRes.correct.length }),
+              subtitle: t.perfectRackSub,
+              tier: evalRes.correct.length >= 4 ? 4 : 3,
+              icon: 'star',
+            });
+          }
+          if (hasFullRack) {
+            queuedBanners.push({
+              word: t.fullRackBanner,
+              subtitle: fmt(t.fullRackPoints, { n: b.fullRackBonus * mult }),
+              tier: 5,
+              icon: 'bouquet',
+            });
+          } else {
+            queuedBanners.push({
+              word: titles[comboRank],
+              subtitle: t.keepGoing,
+              tier: comboRank as 2 | 3 | 4 | 5,
+              icon: comboRank >= 4 ? 'crown' : 'trophy',
+            });
+          }
         } else {
           playWordComplete();
-          showCandyBanner({
+          if (isPerfectMulti) {
+            queuedBanners.push({
+              word: fmt(t.perfectRackBanner, { n: evalRes.correct.length }),
+              subtitle: t.perfectRackSub,
+              tier: evalRes.correct.length >= 4 ? 4 : 3,
+              icon: 'star',
+            });
+          }
+          queuedBanners.push({
             word: t.goodJob,
             subtitle: `+${b.totalPoints} pts`,
             tier: 1,
+            icon: 'star',
           });
         }
       }
@@ -1643,6 +1964,33 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       } else {
         playCorrect();
       }
+      if (!isBoardFull && isPerfectMulti) {
+        queuedBanners.push({
+          word: fmt(t.perfectRackBanner, { n: evalRes.correct.length }),
+          subtitle: t.perfectRackSub,
+          tier: evalRes.correct.length >= 4 ? 4 : 3,
+          icon: 'star',
+        });
+      }
+    }
+
+    if (isBoardFull && game.mode === 'duel' && nextPlayerScore - game.aiScore >= 25 && settings.animatedReactions) {
+      enqueueBanners([
+        {
+          word: t.legendaryLeadBanner,
+          subtitle: fmt(t.legendaryLeadSub, { n: nextPlayerScore - game.aiScore }),
+          tier: 5,
+          icon: 'crown',
+          fast: true,
+        },
+      ]);
+      setVictoryModalDelay(true);
+      const delayId = window.setTimeout(() => setVictoryModalDelay(false), 1100);
+      fxTimersRef.current.push(delayId);
+    } else if (queuedBanners.length > 0) {
+      const capped = queuedBanners.slice(0, 2);
+      const fast = capped.length > 1;
+      enqueueBanners(capped.map((item) => ({ ...item, fast })));
     }
 
     const usedIds = new Set(evalRes.correct.map((c) => c.tile.id));
@@ -1681,6 +2029,13 @@ export const GameScreen: React.FC<GameScreenProps> = ({
     stopAllSounds();
     aiTimersRef.current.forEach((id) => window.clearTimeout(id));
     aiTimersRef.current = [];
+    fxTimersRef.current.forEach((id) => window.clearTimeout(id));
+    fxTimersRef.current = [];
+    bannerQueueRef.current = [];
+    candyBannerActiveRef.current = false;
+    setScoringWordKeys([]);
+    setScoringWordBadge(null);
+    setVictoryModalDelay(false);
     submittingRef.current = false;
     deleteGameSave(saveKey, accountId);
     finishedReportedRef.current = false;
@@ -2363,12 +2718,62 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           celebratingCellKeys={celebratingCellKeys}
           recentScoredKeys={recentScoredKeys}
           recentAiTurnKeys={recentAiTurnKeys}
+          scoringWordKeys={scoringWordKeys}
+          scoringWordBadge={scoringWordBadge}
+          tutorialHighlightKeys={
+            tutorialState?.move?.wordId ? board.wordCells[tutorialState.move.wordId] ?? [] : []
+          }
+          tutorialTargetKey={tutorialState?.move?.cellKey ?? null}
+          tutorialShowHand={
+            Boolean(tutorialState?.move) && selectedTileId === tutorialState?.move?.tileId
+          }
           aiTargetCellKey={aiTargetCellKey}
           draggingFromCellKey={drag?.active && drag.source === 'board' ? drag.fromCellKey ?? null : null}
           onSelectClue={handleSelectClue}
           onClickLetterCell={handleClickLetterCell}
           onStartDragFromBoard={(key, tile, e) => startDrag(tile, 'board', e, key)}
         />
+
+        {/* Non-blocking 3-step spotlight tutorial coach bubble (auto-positioned away from target cell) */}
+        {tutorialState && !feedback && (
+          <div
+            className={`absolute left-1/2 -translate-x-1/2 z-[28] w-[calc(100%-24px)] max-w-[340px] pointer-events-auto ${
+              tutorialState.step === 3 || (tutorialState.move && tutorialState.move.row < board.puzzle.rows / 2)
+                ? 'bottom-1.5'
+                : 'top-1.5'
+            }`}
+          >
+            <div
+              style={{
+                backgroundColor: 'rgba(18, 61, 44, 0.96)',
+                border: '1.5px solid #FBBF24',
+                color: '#FFFDF7',
+              }}
+              className="rounded-[14px] px-3 py-2 shadow-xl flex items-center gap-2.5 animate-sheet-up"
+            >
+              <span className="px-2 py-0.5 rounded-full bg-[#FBBF24] text-[#1A231F] text-[10.5px] font-black shrink-0 tabular-nums">
+                {fmt(t.tutStepCounter, { n: tutorialState.step, total: 3 })}
+              </span>
+              <p className="flex-1 min-w-0 text-[12px] font-bold leading-snug">
+                {tutorialState.step === 1 && tutorialState.move
+                  ? fmt(t.tutStep1, { letter: tutorialState.move.letter })
+                  : tutorialState.step === 2 && tutorialState.move
+                    ? fmt(t.tutStep2, { letter: tutorialState.move.letter })
+                    : fmt(t.tutStep3, { btn: t.submit })}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  playTap();
+                  dismissTutorial();
+                }}
+                className="text-[11px] font-extrabold text-[#FDE68A] underline underline-offset-2 shrink-0 cursor-pointer px-1 py-0.5"
+              >
+                {t.tutSkip}
+              </button>
+            </div>
+          </div>
+        )}
 
         {feedback && (
           <div
@@ -2428,6 +2833,9 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               );
             }
 
+            const isTutorialTile =
+              Boolean(tutorialState?.move) && tutorialState?.move?.tileId === tile.id && !isSelected;
+
             return (
               <button
                 key={tile.id}
@@ -2435,13 +2843,18 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 disabled={!isPlayerTurn}
                 onClick={() => handleClickRackTile(tile)}
                 onPointerDown={(e) => startDrag(tile, 'rack', e)}
-                className={`${sizeCls} flex items-center justify-center text-[clamp(21px,3.1dvh,26px)] font-black select-none touch-none transition-transform cursor-grab active:cursor-grabbing ${
+                className={`relative ${sizeCls} flex items-center justify-center text-[clamp(21px,3.1dvh,26px)] font-black select-none touch-none transition-transform cursor-grab active:cursor-grabbing ${
                   isSelected ? 'lx-tile-selected -translate-y-1.5 scale-105' : 'lx-tile hover:-translate-y-0.5'
-                } ${isBeingDragged ? 'opacity-25 scale-95' : ''} ${
-                  !isPlayerTurn ? 'opacity-55 cursor-not-allowed' : ''
-                }`}
+                } ${isTutorialTile ? 'animate-tutorial-pulse z-20 -translate-y-1' : ''} ${
+                  isBeingDragged ? 'opacity-25 scale-95' : ''
+                } ${!isPlayerTurn ? 'opacity-55 cursor-not-allowed' : ''}`}
               >
                 {tile.letter}
+                {isTutorialTile && (
+                  <span className="pointer-events-none absolute -bottom-3 -right-2.5 z-30 animate-hand-nudge">
+                    <PointerHandIcon className="w-7 h-7" />
+                  </span>
+                )}
               </button>
             );
           })}
@@ -2501,17 +2914,19 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             onClick={handlePrimaryAction}
             style={{
               boxShadow:
-                pendingCount > 0 && isPlayerTurn
-                  ? '0 5px 0 #124E32, inset 0 2.5px 0 rgba(255,255,255,0.42), inset 0 -2px 0 rgba(0,0,0,0.16)'
-                  : '0 5px 0 #A89062, inset 0 2px 0 rgba(255,255,255,0.85)',
+                tutorialState?.step === 3 && pendingCount > 0 && isPlayerTurn
+                  ? undefined
+                  : pendingCount > 0 && isPlayerTurn
+                    ? '0 5px 0 #124E32, inset 0 2.5px 0 rgba(255,255,255,0.42), inset 0 -2px 0 rgba(0,0,0,0.16)'
+                    : '0 5px 0 #A89062, inset 0 2px 0 rgba(255,255,255,0.85)',
             }}
-            className={`flex-1 max-w-[172px] h-[52px] rounded-[15px] font-black text-[17px] tracking-tight flex items-center justify-center gap-2 cursor-pointer ${
+            className={`relative flex-1 max-w-[172px] h-[52px] rounded-[15px] font-black text-[17px] tracking-tight flex items-center justify-center gap-2 cursor-pointer ${
               pendingCount > 0 && isPlayerTurn
                 ? 'game-btn-emerald'
                 : mode === 'duel' && isPlayerTurn
                   ? 'game-btn-cream'
                   : 'opacity-45 game-btn-cream cursor-not-allowed'
-            }`}
+            } ${tutorialState?.step === 3 && pendingCount > 0 && isPlayerTurn ? 'animate-tutorial-pulse z-20' : ''}`}
           >
             {pendingCount > 0 && isPlayerTurn && <CheckGameIcon className="w-5 h-5" />}
             <span className="truncate px-1">
@@ -2523,6 +2938,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                     ? t.pass
                     : t.submit}
             </span>
+            {tutorialState?.step === 3 && pendingCount > 0 && isPlayerTurn && (
+              <span className="pointer-events-none absolute -top-3.5 right-2 z-30 animate-hand-nudge">
+                <PointerHandIcon className="w-8 h-8" />
+              </span>
+            )}
           </button>
 
           <div className="flex items-start gap-1.5">
@@ -2881,30 +3301,40 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         />
       )}
 
-      {/* Kinetic Non-Blocking Combo Typography */}
-      {candyBanner && !game.finished && (
+      {/* Kinetic Non-Blocking Combo Typography (queued, painted assets, zero system emojis) */}
+      {candyBanner && (!game.finished || victoryModalDelay) && (
         <div
           key={candyBanner.id}
-          className="pointer-events-none fixed left-1/2 top-[43%] z-40 animate-candy-banner text-center"
+          className={`pointer-events-none fixed left-1/2 top-[43%] z-40 text-center ${
+            candyBanner.fast ? 'animate-candy-banner-fast' : 'animate-candy-banner'
+          }`}
         >
           <div
             style={{
-              backgroundColor: 'color-mix(in srgb, var(--lx-surface) 90%, transparent)',
-              border: '1.5px solid var(--lx-border)',
+              backgroundColor: 'color-mix(in srgb, var(--lx-surface) 94%, transparent)',
+              border: `2px solid ${candyBanner.tier >= 3 ? 'var(--lx-gold)' : 'var(--lx-accent)'}`,
             }}
-            className="px-5 py-2.5 rounded-[16px] shadow-md"
+            className="px-5 py-2.5 rounded-[18px] shadow-xl flex flex-col items-center gap-1"
           >
+            {candyBanner.icon && (
+              <img
+                src={BANNER_ICON_SRC[candyBanner.icon]}
+                alt=""
+                aria-hidden="true"
+                className="w-11 h-11 object-contain -mt-6 drop-shadow-md"
+              />
+            )}
             <p
               style={{
                 color: candyBanner.tier >= 3 ? 'var(--lx-gold)' : 'var(--lx-accent)',
               }}
-              className="text-[22px] font-black tracking-tight leading-none whitespace-nowrap"
+              className="text-[21px] font-black tracking-tight leading-none whitespace-nowrap"
             >
               {candyBanner.word}
             </p>
             <p
               style={{ color: 'var(--lx-text-secondary)' }}
-              className="text-[12px] font-semibold mt-1 whitespace-nowrap"
+              className="text-[12px] font-bold mt-0.5 whitespace-nowrap"
             >
               {candyBanner.subtitle}
             </p>
@@ -2936,7 +3366,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       ))}
 
       {/* Pro-Gamer Victory / Finish Summary */}
-      {game.finished && (
+      {game.finished && !victoryModalDelay && (
         <VictoryModal
           lang={settings.language}
           mode={game.mode}
@@ -2951,9 +3381,10 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           xpEarned={xpEarned}
           coinsEarned={coinsEarned}
           totalXpAfter={totalXpBefore + xpEarned}
-          consecutiveWins={isVictory ? consecutiveWins + 1 : 0}
+          consecutiveWins={isVictory ? streakBeforeMatch + 1 : 0}
           isDaily={isDaily}
           hasNextPuzzle={isDaily || (campaignLevel ?? 1) < TOTAL_LEVELS}
+          animatedReactions={settings.animatedReactions}
           onReplay={handleReplay}
           onNextPuzzle={() => {
             stopAllSounds();

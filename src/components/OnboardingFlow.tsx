@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronDown, Search, ShieldAlert, X } from 'lucide-react';
+import { Check, ChevronDown, Search, ShieldAlert, X } from 'lucide-react';
 import { filterCountries, findCountry, getAllCountries } from '../data/countries';
 import { LANGUAGES, type DictionaryLang } from '../data/dictionaries';
 import { fmt, getStrings } from '../i18n/translations';
@@ -10,8 +10,22 @@ import {
   type SocialAuthProviderId,
 } from '../utils/authService';
 import { playTap } from '../utils/sound';
-import { getLocalizedLanguageName, type AuthProviderId } from '../utils/storage';
+import {
+  getLocalizedLanguageName,
+  hasAcceptedLegal,
+  markLegalAccepted,
+  type AuthProviderId,
+} from '../utils/storage';
 import { CoinIcon, GemRankIcon, PlayGameIcon, StarGameIcon } from './GameIcons';
+import { LegalModal } from './Modals';
+
+const WELCOME_EYEBROW: Record<DictionaryLang, string> = {
+  fr: 'Bienvenue',
+  en: 'Welcome',
+  es: 'Bienvenido',
+  it: 'Benvenuto',
+  de: 'Willkommen',
+};
 
 export interface AccountSignInPayload {
   uid?: string;
@@ -85,6 +99,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     else setLocalStep(next);
   };
   const [pickedLang, setPickedLang] = useState<DictionaryLang>(currentLang);
+  const [userPickedLang, setUserPickedLang] = useState<boolean>(() => hasAcceptedLegal());
+  const [legalModalKind, setLegalModalKind] = useState<'terms' | 'privacy' | null>(null);
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -111,13 +127,16 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     [country, pickedLang]
   );
 
-  // STEP 1: FIRST LAUNCH — ALWAYS PRESENTED IN ENGLISH SO ANY PLAYER WORLDWIDE UNDERSTANDS IMMEDIATELY!
+  // STEP 1: FIRST LAUNCH — STARTS IN ENGLISH FOR WORLDWIDE CLARITY, ADAPTS LIVE WHEN A LANGUAGE IS TAPPED,
+  // AND MERGES TERMS OF USE / PRIVACY POLICY ACCEPTANCE CLEANLY WITH ZERO EXTRA SCREEN.
   if (step === 'language') {
+    const langUi = userPickedLang ? t : getStrings('en');
+    const alreadyAccepted = hasAcceptedLegal();
     return (
-      <div className="mc-emerald-backdrop min-h-dvh text-[#F6F2E8] pt-safe pb-safe px-5 flex flex-col justify-between">
-        <div className="w-full max-w-md mx-auto flex-1 flex flex-col justify-center py-6 space-y-6">
-          <div className="text-center space-y-3">
-            <div className="w-32 h-32 mx-auto flex items-center justify-center">
+      <div className="mc-emerald-backdrop min-h-dvh text-[#F6F2E8] pt-safe pb-safe px-5 flex flex-col justify-between overflow-y-auto">
+        <div className="w-full max-w-md mx-auto flex-1 flex flex-col justify-center py-4 space-y-4">
+          <div className="text-center space-y-2">
+            <div className="w-24 h-24 mx-auto flex items-center justify-center">
               <img
                 src="/splash-emblem.png"
                 alt="Master CrossWord"
@@ -125,53 +144,132 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
               />
             </div>
 
-            <div className="space-y-1">
-              <p className="text-[12px] font-extrabold uppercase tracking-[0.2em] text-[#9ED1BA]">
-                Welcome
+            <div className="space-y-0.5">
+              <p className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-[#9ED1BA]">
+                {userPickedLang ? WELCOME_EYEBROW[pickedLang] : 'Welcome'}
               </p>
-              <h1 className="text-[28px] font-black tracking-tight text-white">
+              <h1 className="text-[25px] font-black tracking-tight text-white leading-tight">
                 Master CrossWord
               </h1>
-              <p className="text-[14.5px] text-[#C6E0D3] leading-snug max-w-xs mx-auto">
-                Choose your language. Both the game interface and crossword dictionaries will adapt immediately.
+              <p className="text-[13px] text-[#C6E0D3] leading-snug max-w-xs mx-auto">
+                {langUi.onbLangSubtitle}
               </p>
             </div>
           </div>
 
-          <div className="space-y-2.5">
-            {LANGUAGES.map((lang) => (
+          <div className="space-y-2">
+            {LANGUAGES.map((lang) => {
+              const selected = pickedLang === lang.code;
+              return (
+                <button
+                  key={lang.code}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => {
+                    playTap();
+                    setPickedLang(lang.code);
+                    setUserPickedLang(true);
+                    onSelectLanguage(lang.code);
+                    setCountry(
+                      lang.code === 'fr'
+                        ? 'FR'
+                        : lang.code === 'es'
+                          ? 'ES'
+                          : lang.code === 'it'
+                            ? 'IT'
+                            : lang.code === 'de'
+                              ? 'DE'
+                              : 'US'
+                    );
+                  }}
+                  style={
+                    selected
+                      ? {
+                          boxShadow:
+                            '0 0 0 2.5px #FBBF24, 0 4px 0 #124E32, inset 0 2px 0 rgba(255,255,255,0.85)',
+                        }
+                      : undefined
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-[14px] game-btn-cream flex items-center justify-between cursor-pointer transition-shadow"
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="w-9 h-7 rounded-[8px] bg-[#1C6B56] text-white text-[12px] font-black flex items-center justify-center shrink-0">
+                      {lang.badge}
+                    </span>
+                    <div className="text-left">
+                      <p className="text-[15.5px] font-black text-[#1A231F] leading-tight">
+                        {lang.nativeName}
+                      </p>
+                      <p className="text-[11px] font-semibold text-[#5C6660] leading-tight">
+                        {getLocalizedLanguageName(lang.code, 'en')}
+                      </p>
+                    </div>
+                  </div>
+                  {selected ? (
+                    <span className="w-7 h-7 rounded-full bg-[#1C6B56] text-white flex items-center justify-center shrink-0">
+                      <Check className="w-4 h-4 text-white" strokeWidth={3} />
+                    </span>
+                  ) : (
+                    <PlayGameIcon className="w-4.5 h-4.5 text-[#1C6B56]/60 shrink-0" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="pt-1 space-y-2.5 text-center">
+            <p className="text-[11.5px] text-[#C6E0D3] leading-relaxed px-2">
+              {langUi.legalLead}
               <button
-                key={lang.code}
                 type="button"
                 onClick={() => {
                   playTap();
-                  setPickedLang(lang.code);
-                  onSelectLanguage(lang.code);
-                  setCountry(
-                    lang.code === 'fr' ? 'FR' : lang.code === 'es' ? 'ES' : lang.code === 'it' ? 'IT' : lang.code === 'de' ? 'DE' : 'US'
-                  );
-                  setStep('account');
+                  setLegalModalKind('terms');
                 }}
-                className="w-full px-4 py-3.5 rounded-[16px] game-btn-cream flex items-center justify-between cursor-pointer"
+                className="font-extrabold text-[#FDE68A] underline underline-offset-2 cursor-pointer"
               >
-                <div className="flex items-center gap-3.5">
-                  <span className="w-10 h-8 rounded-[9px] bg-[#1C6B56] text-white text-[13px] font-black flex items-center justify-center">
-                    {lang.badge}
-                  </span>
-                  <div className="text-left">
-                    <p className="text-[17px] font-black text-[#1A231F] leading-tight">
-                      {lang.nativeName}
-                    </p>
-                    <p className="text-[12px] font-semibold text-[#5C6660]">
-                      {getLocalizedLanguageName(lang.code, 'en')}
-                    </p>
-                  </div>
-                </div>
-                <PlayGameIcon className="w-5 h-5 text-[#1C6B56]" />
+                {langUi.legalTerms}
               </button>
-            ))}
+              {langUi.legalMid}
+              <button
+                type="button"
+                onClick={() => {
+                  playTap();
+                  setLegalModalKind('privacy');
+                }}
+                className="font-extrabold text-[#FDE68A] underline underline-offset-2 cursor-pointer"
+              >
+                {langUi.legalPrivacy}
+              </button>
+              {langUi.legalTail}
+            </p>
+
+            <button
+              type="button"
+              onClick={() => {
+                playTap();
+                onSelectLanguage(pickedLang);
+                markLegalAccepted();
+                setStep('account');
+              }}
+              className="w-full h-12 rounded-[14px] game-btn-emerald font-black text-[15.5px] flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Check className="w-5 h-5 text-white" strokeWidth={3} />
+              <span>{alreadyAccepted ? langUi.continue : langUi.legalAcceptContinue}</span>
+            </button>
           </div>
         </div>
+
+        {legalModalKind && (
+          <LegalModal
+            kind={legalModalKind}
+            lang={userPickedLang ? pickedLang : 'en'}
+            onClose={() => {
+              playTap();
+              setLegalModalKind(null);
+            }}
+          />
+        )}
       </div>
     );
   }

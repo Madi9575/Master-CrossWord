@@ -645,3 +645,31 @@ export const OpenedChestIcon: React.FC<IconProps> = ({ className = 'w-8 h-8' }) 
     <rect x="16.5" y="15" width="7" height="6" rx="1.8" fill="#FEF08A" stroke="#78350F" strokeWidth="1.4" />
   </svg>
 );
+
+/** Crisp hand-inked pointing hand indicator for the interactive first-game tutorial (no system emoji) */
+export const PointerHandIcon: React.FC<IconProps> = ({ className = 'w-8 h-8' }) => (
+  <svg
+    viewBox="0 0 36 36"
+    className={className}
+    fill="none"
+    aria-hidden="true"
+    style={{ filter: 'drop-shadow(0 3px 4px rgba(10, 38, 26, 0.42))' }}
+  >
+    <path
+      d="M11 4.5C11 3.12 12.12 2 13.5 2C14.88 2 16 3.12 16 4.5V14.2C16.52 13.85 17.15 13.65 17.85 13.65C18.92 13.65 19.86 14.16 20.44 14.95C21.02 14.5 21.74 14.25 22.52 14.25C23.62 14.25 24.58 14.8 25.15 15.65C25.68 15.32 26.3 15.12 26.98 15.12C28.82 15.12 30.25 16.58 30.25 18.42V23.2C30.25 28.65 25.95 33 20.5 33H16.8C13.65 33 10.75 31.32 9.15 28.6L6.05 23.3C5.28 21.98 5.68 20.28 6.95 19.44C8.16 18.64 9.78 18.92 10.62 20.06L11 20.58V4.5Z"
+      fill="#FFFDF7"
+      stroke="#113828"
+      strokeWidth="2.1"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <path
+      d="M16 14.2V19M20.44 14.95V19.6M25.15 15.65V20.2"
+      stroke="#113828"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+    />
+    <circle cx="13.5" cy="5.2" r="1.2" fill="#F59E0B" />
+  </svg>
+);
+

@@ -1,15 +1,22 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import type { DictionaryLang } from '../data/dictionaries';
 import { getTrophyForMonth } from '../data/trophies';
 import { getStrings } from '../i18n/translations';
 import { playTap } from '../utils/sound';
-import { getTodayKey, type PlayerStats } from '../utils/storage';
-import { ArrowGameIcon, StarGameIcon } from './GameIcons';
+import {
+  getTodayKey,
+  hasSeenDailyIntro,
+  markDailyIntroSeen,
+  type PlayerStats,
+} from '../utils/storage';
+import { ArrowGameIcon, CloseGameIcon, StarGameIcon } from './GameIcons';
 
 interface DailyCalendarScreenProps {
   lang: DictionaryLang;
   stats: PlayerStats;
+  animatedReactions?: boolean;
   onPlayDailyDate: (dateKey: string) => void;
+  onRegisterBackHandler?: (handler: (() => boolean) | null) => void;
 }
 
 function pad2(n: number): string {
@@ -19,7 +26,9 @@ function pad2(n: number): string {
 export const DailyCalendarScreen: React.FC<DailyCalendarScreenProps> = ({
   lang,
   stats,
+  animatedReactions = true,
   onPlayDailyDate,
+  onRegisterBackHandler,
 }) => {
   const t = getStrings(lang);
   const today = useMemo(() => new Date(), []);
@@ -28,6 +37,28 @@ export const DailyCalendarScreen: React.FC<DailyCalendarScreenProps> = ({
   const [viewYear, setViewYear] = useState(today.getFullYear());
   const [viewMonth, setViewMonth] = useState(today.getMonth());
   const [selectedDateKey, setSelectedDateKey] = useState(todayKey);
+  const [showIntro, setShowIntro] = useState<boolean>(() => !hasSeenDailyIntro());
+  const [introSlide, setIntroSlide] = useState<0 | 1>(0);
+
+  useEffect(() => {
+    if (!onRegisterBackHandler) return;
+    onRegisterBackHandler(() => {
+      if (showIntro) {
+        playTap();
+        markDailyIntroSeen();
+        setShowIntro(false);
+        return true;
+      }
+      return false;
+    });
+    return () => onRegisterBackHandler(null);
+  }, [onRegisterBackHandler, showIntro]);
+
+  const dismissIntro = () => {
+    playTap();
+    markDailyIntroSeen();
+    setShowIntro(false);
+  };
 
   const completedSet = useMemo(() => new Set(stats.dailyCompletedDates), [stats.dailyCompletedDates]);
   const monthTrophy = getTrophyForMonth(viewMonth, lang);
@@ -204,6 +235,102 @@ export const DailyCalendarScreen: React.FC<DailyCalendarScreenProps> = ({
           {completedSet.has(selectedDateKey) ? t.replay : t.play}
         </button>
       </main>
+
+      {/* One-time 2-slide onboarding intro for Daily Puzzles */}
+      {showIntro && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.dailyIntroTitle}
+          className="fixed inset-0 z-[75] bg-black/55 flex items-center justify-center p-4"
+        >
+          <div
+            style={{
+              backgroundColor: 'var(--lx-surface)',
+              color: 'var(--lx-text)',
+              border: '2.5px solid var(--lx-accent)',
+            }}
+            className="w-full max-w-xs rounded-[26px] p-5 shadow-2xl text-center relative space-y-4 animate-sheet-up"
+          >
+            <button
+              type="button"
+              onClick={dismissIntro}
+              aria-label={t.close}
+              style={{ position: 'absolute', top: 12, right: 12 }}
+              className="w-8 h-8 rounded-full game-btn-circle flex items-center justify-center cursor-pointer z-10"
+            >
+              <CloseGameIcon className="w-4 h-4" />
+            </button>
+
+            <h2 className="text-[18px] font-black leading-snug pt-3 px-7">{t.dailyIntroTitle}</h2>
+
+            <div
+              style={{
+                background: 'radial-gradient(circle, #FEF3C7 0%, var(--lx-surface-muted) 72%)',
+                border: '2px solid #F3CF6D',
+              }}
+              className="w-28 h-28 mx-auto rounded-full flex items-center justify-center shadow-inner p-3"
+            >
+              {introSlide === 0 ? (
+                <img
+                  src="/illustrations/etoile.png"
+                  alt={t.dailyIntroTitle}
+                  className={`w-20 h-20 object-contain drop-shadow-md ${
+                    animatedReactions ? 'animate-gift-float' : ''
+                  }`}
+                />
+              ) : (
+                <img
+                  src={monthTrophy.image}
+                  alt={monthTrophy.title}
+                  className={`w-20 h-20 object-contain drop-shadow-md ${
+                    animatedReactions ? 'animate-gift-float' : ''
+                  }`}
+                />
+              )}
+            </div>
+
+            <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[13.5px] font-semibold leading-relaxed min-h-[42px]">
+              {introSlide === 0 ? t.dailyIntroSlide1 : t.dailyIntroSlide2}
+            </p>
+
+            <div className="flex items-center justify-center gap-2">
+              {([0, 1] as const).map((idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  aria-label={`${idx + 1}/2`}
+                  onClick={() => {
+                    playTap();
+                    setIntroSlide(idx);
+                  }}
+                  style={{
+                    backgroundColor: introSlide === idx ? 'var(--lx-accent)' : 'var(--lx-border)',
+                  }}
+                  className={`h-2 rounded-full transition-all cursor-pointer ${
+                    introSlide === idx ? 'w-6' : 'w-2'
+                  }`}
+                />
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (introSlide === 0) {
+                  playTap();
+                  setIntroSlide(1);
+                } else {
+                  dismissIntro();
+                }
+              }}
+              className="w-full h-11.5 rounded-[13px] game-btn-emerald font-black text-[15px] cursor-pointer"
+            >
+              {introSlide === 0 ? t.continue : t.dailyIntroOk}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

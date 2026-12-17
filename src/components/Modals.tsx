@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
+  Check,
   Crown,
   Download,
   Home,
@@ -14,7 +15,11 @@ import {
 import type { DictionaryLang } from '../data/dictionaries';
 import type { GameMode } from '../engine/gameLogic';
 import { fmt, getStrings } from '../i18n/translations';
-import { getPlayerGrade, type SubscriptionPlan } from '../utils/storage';
+import {
+  DEFAULT_SETTINGS,
+  getPlayerGrade,
+  type SubscriptionPlan,
+} from '../utils/storage';
 import {
   CheckGameIcon,
   ChestGameIcon,
@@ -45,9 +50,11 @@ export type ShopItemId =
 function FoldedRibbon({
   label,
   tone,
+  compact = false,
 }: {
   label: string;
   tone: 'emerald' | 'gold' | 'crimson';
+  compact?: boolean;
 }) {
   const ribbonCls =
     tone === 'emerald'
@@ -70,7 +77,11 @@ function FoldedRibbon({
         <path d="M22 0H2L9 18L2 36H22V0Z" />
       </svg>
       <div
-        className={`relative z-10 px-6 py-2 rounded-[14px] text-[20px] sm:text-[22px] font-black tracking-tight uppercase leading-none whitespace-nowrap max-w-[260px] truncate ${ribbonCls}`}
+        className={`relative z-10 rounded-[14px] font-black tracking-tight uppercase leading-none whitespace-nowrap truncate ${
+          compact
+            ? 'px-3.5 py-2.5 text-[14.5px] sm:text-[16px] max-w-[288px]'
+            : 'px-6 py-2 text-[20px] sm:text-[22px] max-w-[260px]'
+        } ${ribbonCls}`}
       >
         {label}
       </div>
@@ -1097,6 +1108,7 @@ interface VictoryModalProps {
   consecutiveWins: number;
   isDaily: boolean;
   hasNextPuzzle: boolean;
+  animatedReactions?: boolean;
   onReplay: () => void;
   onNextPuzzle: () => void;
   onHome: () => void;
@@ -1119,6 +1131,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
   consecutiveWins,
   isDaily,
   hasNextPuzzle,
+  animatedReactions = true,
   onReplay,
   onNextPuzzle,
   onHome,
@@ -1129,6 +1142,33 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
   const isDraw = isDuel && playerScore === aiScore;
   const gradeInfo = getPlayerGrade(totalXpAfter);
   const localizedGradeTitle = t.grades[gradeInfo.grade.rank - 1] ?? gradeInfo.grade.title;
+
+  const [countedScores, setCountedScores] = useState<{ p: number; a: number }>(() =>
+    animatedReactions ? { p: 0, a: 0 } : { p: playerScore, a: aiScore }
+  );
+
+  useEffect(() => {
+    if (!animatedReactions || (playerScore === 0 && aiScore === 0)) return;
+    let rafId = 0;
+    const duration = 640;
+    const start = performance.now();
+    const tick = (now: number) => {
+      const progress = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      setCountedScores({
+        p: Math.round(playerScore * eased),
+        a: Math.round(aiScore * eased),
+      });
+      if (progress < 1) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [aiScore, animatedReactions, playerScore]);
+
+  const renderedPlayerScore = animatedReactions && playerScore > 0 ? countedScores.p : playerScore;
+  const renderedAiScore = animatedReactions && aiScore > 0 ? countedScores.a : aiScore;
 
   const ribbonTone: 'emerald' | 'gold' | 'crimson' = playerWon
     ? 'emerald'
@@ -1154,14 +1194,34 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
           : t.lossSub;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4 overflow-hidden">
+      {/* Subtle rotating golden-emerald sunburst rays behind victorious finish card */}
+      {playerWon && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden"
+        >
+          <div
+            className={`w-[820px] h-[820px] rounded-full opacity-85 ${
+              animatedReactions ? 'animate-sunburst-spin' : ''
+            }`}
+            style={{
+              background:
+                'repeating-conic-gradient(from 0deg, rgba(251, 191, 36, 0.56) 0deg 14deg, rgba(52, 211, 153, 0.10) 14deg 30deg)',
+              maskImage: 'radial-gradient(circle, rgba(0,0,0,1) 0%, rgba(0,0,0,0.82) 52%, transparent 86%)',
+              WebkitMaskImage:
+                'radial-gradient(circle, rgba(0,0,0,1) 0%, rgba(0,0,0,0.82) 52%, transparent 86%)',
+            }}
+          />
+        </div>
+      )}
       <div
         style={{
           backgroundColor: 'var(--lx-surface)',
           color: 'var(--lx-text)',
           border: `2.5px solid ${playerWon ? 'var(--lx-accent)' : isDraw ? 'var(--lx-gold)' : 'var(--lx-border)'}`,
         }}
-        className="w-full max-w-sm rounded-[30px] shadow-xl overflow-visible animate-sheet-up relative pt-5"
+        className="w-full max-w-sm rounded-[30px] shadow-xl overflow-visible animate-sheet-up relative z-10 pt-5"
       >
         {/* Overlapping 3D Folded Ribbon Header */}
         <div className="flex justify-center -mt-11 px-2">
@@ -1272,7 +1332,9 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
                 <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[12.5px] font-bold">
                   {t.you}
                 </p>
-                <p className="text-[30px] font-black tabular-nums leading-tight mt-0.5">{playerScore}</p>
+                <p className="text-[30px] font-black tabular-nums leading-tight mt-0.5">
+                  {renderedPlayerScore}
+                </p>
               </div>
               <div
                 style={{
@@ -1284,7 +1346,9 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
                 <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[12.5px] font-bold">
                   {aiName}
                 </p>
-                <p className="text-[30px] font-black tabular-nums leading-tight mt-0.5">{aiScore}</p>
+                <p className="text-[30px] font-black tabular-nums leading-tight mt-0.5">
+                  {renderedAiScore}
+                </p>
               </div>
             </div>
           ) : (
@@ -1295,7 +1359,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
               <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[12.5px] font-bold">
                 {t.finalScore}
               </p>
-              <p className="text-[34px] font-black tabular-nums">{playerScore} pts</p>
+              <p className="text-[34px] font-black tabular-nums">{renderedPlayerScore} pts</p>
             </div>
           )}
 
@@ -1483,6 +1547,252 @@ export const InstallPwaModal: React.FC<InstallPwaModalProps> = ({
             className="w-full py-3 rounded-[12px] game-btn-cream font-extrabold text-[14.5px] cursor-pointer"
           >
             {t.close}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* -------------------------------------------------------------------------- */
+/*  8. LEGAL MODAL (Terms of Use / Privacy Policy — localized 5 languages)    */
+/* -------------------------------------------------------------------------- */
+
+export const LegalModal: React.FC<{
+  kind: 'terms' | 'privacy';
+  lang: DictionaryLang;
+  onClose: () => void;
+}> = ({ kind, lang, onClose }) => {
+  const t = getStrings(lang);
+  const title = kind === 'terms' ? t.legalTermsTitle : t.legalPrivacyTitle;
+  const paragraphs = kind === 'terms' ? t.legalTermsBody : t.legalPrivacyBody;
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      className="fixed inset-0 z-[95] bg-black/60 flex items-center justify-center p-4"
+      onClick={onClose}
+    >
+      <div
+        style={{
+          backgroundColor: 'var(--lx-surface)',
+          color: 'var(--lx-text)',
+          border: '2.5px solid var(--lx-accent)',
+        }}
+        className="w-full max-w-sm max-h-[82dvh] rounded-[24px] shadow-2xl flex flex-col overflow-hidden animate-sheet-up"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div
+          style={{ borderBottom: '1.5px solid var(--lx-border)' }}
+          className="px-4 py-3.5 flex items-center justify-between gap-2 shrink-0"
+        >
+          <div className="min-w-0">
+            <h2 className="text-[17px] font-black leading-tight truncate">{title}</h2>
+            <p style={{ color: 'var(--lx-text-muted)' }} className="text-[11px] font-semibold mt-0.5">
+              {t.legalLastUpdated}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t.close}
+            className="w-9 h-9 rounded-full game-btn-circle flex items-center justify-center shrink-0 cursor-pointer"
+          >
+            <CloseGameIcon className="w-4.5 h-4.5" />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-4 py-3.5 space-y-2.5">
+          {paragraphs.map((text, idx) => (
+            <div
+              key={idx}
+              style={{
+                backgroundColor: 'var(--lx-bg)',
+                border: '1px solid var(--lx-border)',
+              }}
+              className="rounded-[12px] p-3 flex items-start gap-2.5"
+            >
+              <span
+                style={{ backgroundColor: 'var(--lx-accent)', color: '#FFFFFF' }}
+                className="w-5 h-5 rounded-full text-[11px] font-black flex items-center justify-center shrink-0 mt-0.5"
+              >
+                {idx + 1}
+              </span>
+              <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[13px] font-medium leading-relaxed">
+                {text}
+              </p>
+            </div>
+          ))}
+        </div>
+
+        <div className="px-4 pb-4 pt-2 shrink-0">
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-full h-11.5 rounded-[13px] game-btn-emerald font-black text-[14.5px] cursor-pointer"
+          >
+            {t.close}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* -------------------------------------------------------------------------- */
+/*  9. WELCOME GIFT MODAL (Highlights already-credited starter pack — once!)  */
+/* -------------------------------------------------------------------------- */
+
+export const WelcomeGiftModal: React.FC<{
+  lang: DictionaryLang;
+  animatedReactions?: boolean;
+  onClaim: () => void;
+}> = ({ lang, animatedReactions = true, onClaim }) => {
+  const t = getStrings(lang);
+  const starterItems = [
+    {
+      label: t.welcomeGiftCoins,
+      qty: `${DEFAULT_SETTINGS.coins}`,
+      icon: <CoinIcon className="w-6 h-6" />,
+      highlight: true,
+    },
+    {
+      label: t.welcomeGiftHints,
+      qty: `×${DEFAULT_SETTINGS.freeHints}`,
+      icon: <HintGameIcon className="w-6 h-6" />,
+    },
+    {
+      label: t.welcomeGiftSwaps,
+      qty: `×${DEFAULT_SETTINGS.freeShuffles}`,
+      icon: <SwapGameIcon className="w-6 h-6" />,
+    },
+    {
+      label: t.welcomeGiftWords,
+      qty: `×${DEFAULT_SETTINGS.freeWordReveals}`,
+      icon: <WordGameIcon className="w-6 h-6" />,
+    },
+    {
+      label: t.welcomeGiftDouble,
+      qty: `×${DEFAULT_SETTINGS.doublePointsBoosts}`,
+      icon: <Sparkles className="w-5 h-5 text-[#D97706]" />,
+    },
+    {
+      label: t.welcomeGiftShield,
+      qty: `×${DEFAULT_SETTINGS.noPenaltyShields}`,
+      icon: <ShieldCheck className="w-5 h-5 text-[#1D6F5A]" />,
+    },
+    {
+      label: t.welcomeGiftRadar,
+      qty: `×${DEFAULT_SETTINGS.bonusRadarBoosts}`,
+      icon: <StarGameIcon className="w-6 h-6" active />,
+    },
+  ];
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={t.welcomeGiftTitle}
+      className="fixed inset-0 z-[85] bg-black/58 flex items-center justify-center p-4 overflow-hidden"
+    >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden"
+      >
+        <div
+          className={`w-[780px] h-[780px] rounded-full opacity-75 ${
+            animatedReactions ? 'animate-sunburst-spin' : ''
+          }`}
+          style={{
+            background:
+              'repeating-conic-gradient(from 0deg, rgba(251, 191, 36, 0.52) 0deg 15deg, rgba(29, 111, 90, 0.08) 15deg 30deg)',
+            maskImage: 'radial-gradient(circle, rgba(0,0,0,1) 0%, rgba(0,0,0,0.75) 50%, transparent 84%)',
+            WebkitMaskImage:
+              'radial-gradient(circle, rgba(0,0,0,1) 0%, rgba(0,0,0,0.75) 50%, transparent 84%)',
+          }}
+        />
+      </div>
+
+      <div
+        style={{
+          backgroundColor: 'var(--lx-surface)',
+          color: 'var(--lx-text)',
+          border: '2.5px solid var(--lx-gold)',
+        }}
+        className="w-full max-w-sm rounded-[28px] shadow-2xl overflow-visible relative z-10 pt-5 animate-sheet-up"
+      >
+        <div className="flex justify-center -mt-11 px-1">
+          <FoldedRibbon label={t.welcomeGiftTitle} tone="gold" compact />
+        </div>
+
+        <div className="px-4 pt-3 pb-4 text-center space-y-3">
+          <div className="flex flex-col items-center gap-1.5">
+            <div
+              style={{
+                background: 'radial-gradient(circle, #FEF3C7 0%, var(--lx-surface-muted) 72%)',
+                border: '2px solid #F3CF6D',
+              }}
+              className="w-24 h-24 rounded-full flex items-center justify-center shadow-inner"
+            >
+              <img
+                src="/illustrations/cadeau.png"
+                alt={t.welcomeGiftTitle}
+                className={`w-18 h-18 object-contain drop-shadow-md ${
+                  animatedReactions ? 'animate-gift-float' : ''
+                }`}
+              />
+            </div>
+
+            <span
+              style={{
+                backgroundColor: 'var(--lx-accent-soft)',
+                color: 'var(--lx-accent)',
+                border: '1px solid var(--lx-accent-ring)',
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold"
+            >
+              <CheckGameIcon className="w-3.5 h-3.5" />
+              <span>{t.welcomeGiftIncluded}</span>
+            </span>
+
+            <p style={{ color: 'var(--lx-text-secondary)' }} className="text-[12.5px] font-semibold leading-snug px-1">
+              {t.welcomeGiftSub}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            {starterItems.map((item, idx) => (
+              <div
+                key={item.label}
+                style={{
+                  backgroundColor: item.highlight ? 'var(--lx-gold-soft)' : 'var(--lx-bg)',
+                  border: item.highlight ? '1.5px solid #F3CF6D' : '1px solid var(--lx-border)',
+                }}
+                className={`rounded-[12px] px-2 py-2 flex flex-col items-center justify-center gap-0.5 ${
+                  idx === 0 ? 'col-span-3 flex-row gap-2.5 py-2' : ''
+                }`}
+              >
+                {item.icon}
+                <span className="text-[14px] font-black leading-none tabular-nums">{item.qty}</span>
+                <span
+                  style={{ color: 'var(--lx-text-secondary)' }}
+                  className="text-[10.5px] font-bold leading-tight truncate max-w-full"
+                >
+                  {item.label}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={onClaim}
+            className="w-full h-12 rounded-[14px] game-btn-emerald font-black text-[16px] flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Check className="w-5 h-5 text-white" strokeWidth={3} />
+            <span>{t.welcomeGiftClaim}</span>
           </button>
         </div>
       </div>

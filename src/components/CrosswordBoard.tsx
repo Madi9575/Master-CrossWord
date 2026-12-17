@@ -2,7 +2,7 @@ import React from 'react';
 import type { ArrowDirection, PuzzleWord } from '../data/puzzles';
 import type { DictionaryLang } from '../data/dictionaries';
 import type { BoardModel, LockedCell, Tile } from '../engine/gameLogic';
-import { StarGameIcon } from './GameIcons';
+import { PointerHandIcon, StarGameIcon } from './GameIcons';
 
 interface CrosswordBoardProps {
   board: BoardModel;
@@ -24,6 +24,11 @@ interface CrosswordBoardProps {
   celebratingCellKeys: string[];
   recentScoredKeys: string[];
   recentAiTurnKeys: string[];
+  scoringWordKeys?: string[];
+  scoringWordBadge?: { id: number; cellKey: string; label: string; isDouble?: boolean } | null;
+  tutorialHighlightKeys?: string[];
+  tutorialTargetKey?: string | null;
+  tutorialShowHand?: boolean;
   aiTargetCellKey?: string | null;
   draggingFromCellKey?: string | null;
   onSelectClue: (word: PuzzleWord) => void;
@@ -174,6 +179,11 @@ export const CrosswordBoard: React.FC<CrosswordBoardProps> = ({
   celebratingCellKeys,
   recentScoredKeys,
   recentAiTurnKeys,
+  scoringWordKeys = [],
+  scoringWordBadge = null,
+  tutorialHighlightKeys = [],
+  tutorialTargetKey = null,
+  tutorialShowHand = true,
   aiTargetCellKey,
   draggingFromCellKey,
   onSelectClue,
@@ -189,6 +199,8 @@ export const CrosswordBoard: React.FC<CrosswordBoardProps> = ({
   const celebSet = new Set(celebratingCellKeys);
   const recentSet = new Set(recentScoredKeys);
   const recentAiSet = new Set(recentAiTurnKeys);
+  const scoringSet = new Set(scoringWordKeys);
+  const tutWordSet = new Set(tutorialHighlightKeys);
   const bonusSet = new Set(bonusCellKeys);
   const doubleWordSet = new Set(doubleWordCellKeys);
 
@@ -205,7 +217,7 @@ export const CrosswordBoard: React.FC<CrosswordBoardProps> = ({
   return (
     <div className="flex items-center justify-center shrink-0">
       {/* Exact Concentric 3D Board Geometry driven by integer pixel cellSize */}
-      <div className="rounded-[15px] p-[5px] game-board-frame shrink-0">
+      <div className="relative rounded-[15px] p-[5px] game-board-frame shrink-0">
         <div
           className="rounded-[9px] overflow-hidden"
           style={{
@@ -318,6 +330,9 @@ export const CrosswordBoard: React.FC<CrosswordBoardProps> = ({
             const isRecentAi = recentAiSet.has(cell.key);
             const isAiTarget = aiTargetCellKey === cell.key;
             const isDraggingOrigin = draggingFromCellKey === cell.key;
+            const isScoringWord = scoringSet.has(cell.key);
+            const isTutTarget = tutorialTargetKey === cell.key && !locked && !pending;
+            const isTutWord = tutWordSet.has(cell.key);
             const isBonus = bonusSet.has(cell.key);
             const isDoubleWord = doubleWordSet.has(cell.key);
             const pencilLetter = !locked && !pending ? pencilNotes[cell.key] : undefined;
@@ -328,6 +343,9 @@ export const CrosswordBoard: React.FC<CrosswordBoardProps> = ({
             if (isWrong) {
               cellBg = '#FEE2E2';
               cellShadow = 'inset 0 0 0 2px #DC2626';
+            } else if (isTutTarget) {
+              cellBg = 'linear-gradient(135deg, #FEF9C3 0%, #FDE68A 100%)';
+              cellShadow = 'inset 0 0 0 2.5px #D97706';
             } else if (isAiTarget && !locked) {
               cellBg = 'var(--lx-gold-soft)';
               cellShadow = 'inset 0 0 0 2px var(--lx-gold)';
@@ -344,6 +362,8 @@ export const CrosswordBoard: React.FC<CrosswordBoardProps> = ({
               cellShadow = 'inset 0 0 0 1.5px #D97706';
             } else if (isBonus && !locked && !pending) {
               cellBg = 'var(--lx-cell-bonus)';
+            } else if (isTutWord && !locked && !pending) {
+              cellBg = 'var(--lx-accent-soft)';
             } else if (isInActiveWord && !locked && !pending) {
               cellBg = 'var(--lx-cell-word)';
             }
@@ -361,8 +381,9 @@ export const CrosswordBoard: React.FC<CrosswordBoardProps> = ({
                 style={{
                   borderRadius: `${cellRadius}px`,
                   background: pending || locked ? undefined : cellBg,
-                  boxShadow:
-                    pending || locked
+                  boxShadow: isScoringWord
+                    ? '0 0 0 2px #F59E0B, inset 0 0 0 2px #FDE68A'
+                    : pending || locked
                       ? isHint && !locked
                         ? 'inset 0 0 0 2px var(--lx-accent)'
                         : undefined
@@ -378,7 +399,9 @@ export const CrosswordBoard: React.FC<CrosswordBoardProps> = ({
                       : 'game-well-3d'
                 } ${isDraggingOrigin ? 'opacity-25' : ''} ${isWrong ? 'animate-wrong-shake z-10' : ''} ${
                   isFocused || isHovered || (isHint && !locked) ? 'z-[5]' : ''
-                } ${isCeleb ? 'animate-word-glow z-10' : ''}`}
+                } ${isTutTarget ? 'animate-tutorial-pulse z-[14]' : ''} ${
+                  isScoringWord ? 'animate-word-score-burst z-[16]' : isCeleb ? 'animate-word-glow z-10' : ''
+                }`}
               >
                 {isDoubleWord && !locked && !pending && !pencilLetter && (
                   <div className="pointer-events-none flex flex-col items-center justify-center leading-none">
@@ -477,6 +500,50 @@ export const CrosswordBoard: React.FC<CrosswordBoardProps> = ({
             );
           })}
         </div>
+
+        {/* Unclipped overlay inside the 3D frame for floating word score pills & tutorial pointing hand */}
+        {(scoringWordBadge || tutorialTargetKey) && (
+          <div className="pointer-events-none absolute inset-0 z-30">
+            {scoringWordBadge && (() => {
+              const parts = scoringWordBadge.cellKey.split(',').map(Number);
+              if (parts.length !== 2 || Number.isNaN(parts[0]) || Number.isNaN(parts[1])) return null;
+              const [r, c] = parts;
+              const leftPx = 5 + innerPad + c * (cellSize + gap) + cellSize / 2;
+              const topPx = Math.max(4, 5 + innerPad + r * (cellSize + gap) - 6);
+              return (
+                <div
+                  key={scoringWordBadge.id}
+                  style={{
+                    left: `${leftPx}px`,
+                    top: `${topPx}px`,
+                    backgroundColor: scoringWordBadge.isDouble ? '#D97706' : '#15734E',
+                    border: '1.5px solid #FFFDF7',
+                  }}
+                  className="absolute px-2 py-0.5 rounded-full text-white text-[12px] font-black leading-none shadow-lg whitespace-nowrap animate-word-badge-pop"
+                >
+                  {scoringWordBadge.label}
+                </div>
+              );
+            })()}
+
+            {tutorialShowHand && tutorialTargetKey && !lockedCells[tutorialTargetKey] && !pendingMap[tutorialTargetKey] && (() => {
+              const parts = tutorialTargetKey.split(',').map(Number);
+              if (parts.length !== 2 || Number.isNaN(parts[0]) || Number.isNaN(parts[1])) return null;
+              const [r, c] = parts;
+              const leftPx =
+                5 + innerPad + c * (cellSize + gap) + cellSize * (c === cols - 1 ? 0.36 : 0.56);
+              const topPx = 5 + innerPad + r * (cellSize + gap) + cellSize * 0.58;
+              return (
+                <div
+                  style={{ left: `${leftPx}px`, top: `${topPx}px` }}
+                  className="absolute animate-hand-nudge"
+                >
+                  <PointerHandIcon className="w-8 h-8" />
+                </div>
+              );
+            })()}
+          </div>
+        )}
       </div>
     </div>
   );
